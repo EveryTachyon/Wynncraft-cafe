@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10120f">
+    <meta name="description" content="Browse and filter live Wynncraft item data from the official API.">
+    <title>Wynncraft Atlas — Item browser</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Wynncraft Atlas home">
+          <span class="brand-mark" aria-hidden="true">W</span>
+          <span>WYNNCRAFT<span class="brand-light"> ATLAS</span></span>
+        </a>
+        <div class="topbar-right">
+          <span class="source-label">DATA SOURCE</span>
+          <span class="api-badge"><span class="status-dot" id="status-dot"></span><span id="connection-label">Connecting</span></span>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="eyebrow-line"></span> THE WYNNCRAFT ITEM INDEX</p>
+            <h1>Find your next<br><span class="heading-accent">great item.</span></h1>
+            <p class="hero-description">A live, searchable field guide to the gear of Wynn. Pulling directly from the official API, ready for your next build.</p>
+            <a class="scroll-link" href="#item-browser"><span class="scroll-icon" aria-hidden="true">↓</span> EXPLORE THE DATABASE</a>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="art-orbit orbit-one"></div>
+            <div class="art-orbit orbit-two"></div>
+            <div class="art-sigil">✳</div>
+            <div class="art-caption"><span>WYNNCRAFT API</span><span>V3 / LIVE DATA</span></div>
+            <div class="art-coordinate">39° 31' N<br>WYNN PROVINCE</div>
+          </div>
+          <div class="hero-index"><span>01</span><span class="index-rule"></span><span>FIELD GUIDE</span></div>
+        </section>
+
+        <section class="database-section" id="item-browser">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow"><span class="eyebrow-line"></span> EQUIPMENT DATABASE</p>
+              <h2>The armory<span class="heading-period">.</span></h2>
+            </div>
+            <p class="section-intro">Every item, one place. Narrow the list by name, type, rarity, or level.</p>
+          </div>
+
+          <div class="stats-row" aria-live="polite">
+            <div class="stat-card">
+              <span class="stat-label">ITEMS IN DATABASE</span>
+              <strong class="stat-value" id="total-count">—</strong>
+              <span class="stat-foot"><span class="stat-accent"></span> LIVE FROM WYNNCRAFT</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">MATCHING FILTERS</span>
+              <strong class="stat-value" id="match-count">—</strong>
+              <span class="stat-foot">CURRENT RESULTS</span>
+            </div>
+            <div class="stat-card stat-card-source">
+              <span class="stat-label">SOURCE</span>
+              <strong class="source-value">Official API <span>v3</span></strong>
+              <span class="stat-foot">api.wynncraft.com</span>
+            </div>
+          </div>
+
+          <div class="browser-toolbar">
+            <label class="search-wrap" for="search-input">
+              <span class="search-icon" aria-hidden="true"></span>
+              <input id="search-input" type="search" placeholder="Search items..." autocomplete="off" disabled>
+              <kbd>/</kbd>
+            </label>
+            <button class="filter-toggle" id="filter-toggle" type="button" aria-expanded="true" aria-controls="filters">
+              <span class="filter-icon" aria-hidden="true">☷</span> FILTERS
+              <span class="toggle-chevron" aria-hidden="true">⌄</span>
+            </button>
+          </div>
+
+          <div class="filter-panel" id="filters">
+            <label class="filter-field">
+              <span>ITEM TYPE</span>
+              <select id="type-filter" disabled>
+                <option value="">All types</option>
+              </select>
+            </label>
+            <label class="filter-field">
+              <span>RARITY</span>
+              <select id="tier-filter" disabled>
+                <option value="">All rarities</option>
+              </select>
+            </label>
+            <label class="filter-field level-field">
+              <span>MINIMUM LEVEL</span>
+              <input id="level-filter" type="number" min="0" max="200" placeholder="Any level" disabled>
+            </label>
+            <label class="filter-field">
+              <span>SORT BY</span>
+              <select id="sort-filter" disabled>
+                <option value="name">Name: A to Z</option>
+                <option value="level-desc">Level: highest first</option>
+                <option value="level-asc">Level: lowest first</option>
+              </select>
+            </label>
+            <button class="reset-button" id="reset-filters" type="button" disabled>RESET</button>
+          </div>
+
+          <div class="results-header">
+            <p id="results-label">CONNECTING TO WYNNCRAFT API<span class="loading-dots" aria-hidden="true">...</span></p>
+            <span class="result-note" id="result-note">ITEM DATABASE</span>
+          </div>
+          <div class="item-grid" id="item-grid" aria-live="polite" aria-busy="true">
+            <div class="loading-state">
+              <span class="loader" aria-hidden="true"></span>
+              <p>Fetching the armory<span class="loading-dots">...</span></p>
+              <span>Connecting to the official Wynncraft API</span>
+            </div>
+          </div>
+          <div class="load-more-wrap" id="load-more-wrap" hidden>
+            <button class="load-more-button" id="load-more" type="button">LOAD MORE ITEMS <span aria-hidden="true">↓</span></button>
+          </div>
+          <div class="error-state" id="error-state" hidden role="alert">
+            <span class="error-mark" aria-hidden="true">!</span>
+            <div>
+              <strong>Could not reach the item database.</strong>
+              <p id="error-message">Check your connection and try again.</p>
+            </div>
+            <button id="retry-button" type="button">TRY AGAIN</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>WYNNCRAFT ATLAS <span class="footer-separator">/</span> A COMMUNITY DATA BROWSER</span>
+        <span>DATA PROVIDED BY <a href="https://docs.wynncraft.com/" target="_blank" rel="noreferrer">WYNNCRAFT API V3</a></span>
+      </footer>
+    </div>
+  </body>
+</html>
