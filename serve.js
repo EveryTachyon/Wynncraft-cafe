@@ -4,7 +4,11 @@ const path = require("node:path");
 
 const root = __dirname;
 const port = Number(process.env.PORT) || 4173;
-const apiUrl = "https://api.wynncraft.com/v3/item/database?fullResult";
+const apiEndpoints = new Map([
+  ["/api/items", "https://api.wynncraft.com/v3/item/database?fullResult"],
+  ["/api/recipes", "https://api.wynncraft.com/v3/item/recipe/database?full_result"],
+  ["/api/ingredients", "https://cdn.wynn.tools/data/latest/ingredients.json"],
+]);
 const contentTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -20,7 +24,8 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (pathname === "/api/items") {
+  const apiUrl = apiEndpoints.get(pathname);
+  if (apiUrl) {
     if (request.method !== "GET") {
       response.writeHead(405, { Allow: "GET" }).end("Method not allowed");
       return;

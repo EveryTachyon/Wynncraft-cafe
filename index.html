@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#10120f">
-    <meta name="description" content="Browse and filter live Wynncraft item data from the official API.">
-    <title>Wynncraft Atlas — Item browser</title>
+    <meta name="description" content="Browse Wynncraft items, build characters, and explore crafting recipes.">
+    <title>Wynncraft Atlas — Items &amp; Crafting</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -17,15 +17,21 @@
       <header class="topbar">
         <a class="brand" href="#" aria-label="Wynncraft Atlas home">
           <span class="brand-mark" aria-hidden="true">W</span>
-          <span>WYNNCRAFT <span class="brand-light">ITEMS</span></span>
+          <span>WYNNCRAFT <span class="brand-light">ATLAS</span></span>
         </a>
+        <nav class="primary-nav" aria-label="Main navigation">
+          <button class="primary-nav-button is-active" id="nav-items" type="button" data-view-target="item-browser" aria-current="page">Items</button>
+          <button class="primary-nav-button" id="nav-build" type="button" data-view-target="character-build">Character Build</button>
+          <button class="primary-nav-button" id="nav-craft" type="button" data-view-target="craft-recipes">Craft</button>
+          <button class="primary-nav-button" id="nav-item-craft" type="button" data-view-target="item-craft">Item Craft</button>
+        </nav>
         <div class="topbar-right">
           <span class="api-badge"><span class="status-dot"></span><span id="connection-label">Connecting</span></span>
         </div>
       </header>
 
       <main>
-        <section class="database-section" id="item-browser">
+        <section class="app-view database-section" id="item-browser" aria-labelledby="nav-items">
           <div class="section-heading">
             <h1>Items</h1>
             <p class="item-count" id="total-count">Loading...</p>
@@ -49,7 +55,7 @@
               <h2 id="type-label">Type</h2>
               <div class="filter-options type-options" id="category-filters" role="group" aria-label="Item type filters"></div>
             </section>
-            <details class="advanced-filters" open>
+            <details class="advanced-filters">
               <summary>Advanced filters</summary>
               <div class="filter-group" id="subtype-group" hidden>
                 <h2 id="subtype-label">Item subtype</h2>
@@ -66,12 +72,53 @@
                 <label class="level-input">To <input id="max-level" type="number" min="0" max="200" placeholder="200" disabled></label>
               </div>
             </details>
+            <details class="identification-filter">
+              <summary>
+                <span>+ ADD IDENTIFICATION</span>
+                <span class="identification-count" id="identification-count">0 selected</span>
+              </summary>
+              <div class="identification-content">
+                <label class="identification-search" for="identification-search">
+                  <span class="search-icon" aria-hidden="true"></span>
+                  <input id="identification-search" type="search" placeholder="Search all stats..." autocomplete="off" disabled>
+                </label>
+                <p class="identification-help">Items must have every selected stat.</p>
+                <div class="selected-identifications" id="selected-identifications"></div>
+                <div class="identification-groups" id="identification-groups"></div>
+                <button class="clear-identifications" id="clear-identifications" type="button" disabled>Clear selected stats</button>
+              </div>
+            </details>
           </div>
 
           <div class="results-header">
             <p id="results-label">Loading items...</p>
             <span class="result-note">WYNNCRAFT ITEM DATABASE</span>
           </div>
+          <section class="item-details" id="item-details" aria-live="polite" hidden>
+            <header class="detail-heading">
+              <div>
+                <h2 id="detail-name"></h2>
+                <p id="detail-type"></p>
+              </div>
+              <button class="detail-close" id="detail-close" type="button" aria-label="Close item details">×</button>
+            </header>
+            <div class="detail-summary" id="detail-summary"></div>
+            <div class="detail-requirements" id="detail-requirements"></div>
+            <div class="detail-columns">
+              <section class="detail-stat-group" id="base-stat-section">
+                <h3>Base stats</h3>
+                <dl class="detail-stat-list" id="base-stat-list"></dl>
+              </section>
+              <section class="detail-stat-group" id="identification-section">
+                <h3>Identifications</h3>
+                <dl class="detail-stat-list" id="identification-list"></dl>
+              </section>
+            </div>
+            <section class="detail-major-ids" id="major-id-section" hidden>
+              <h3>Major IDs</h3>
+              <div id="major-id-list"></div>
+            </section>
+          </section>
           <div class="database-layout">
             <section class="items-column" aria-label="Items">
               <div class="item-grid" id="item-grid" aria-live="polite" aria-busy="true">
@@ -84,21 +131,7 @@
                 <button class="load-more-button" id="load-more" type="button">LOAD MORE <span aria-hidden="true">↓</span></button>
               </div>
             </section>
-
-            <aside class="build-panel" aria-labelledby="build-title">
-              <div class="build-heading">
-                <div>
-                  <h2 id="build-title">Your build</h2>
-                  <p id="build-status">Pin an item to add it.</p>
-                </div>
-                <button class="clear-build" id="clear-build" type="button">CLEAR</button>
-              </div>
-              <label class="build-level">Build level <input id="build-level" type="number" min="0" max="200" value="121"></label>
-              <p class="build-warning" id="build-warning" hidden></p>
-              <div class="gear-grid" id="gear-grid"></div>
-            </aside>
           </div>
-
           <div class="error-state" id="error-state" hidden role="alert">
             <span class="error-mark" aria-hidden="true">!</span>
             <div>
@@ -107,6 +140,110 @@
             </div>
             <button id="retry-button" type="button">TRY AGAIN</button>
           </div>
+        </section>
+
+        <section class="app-view character-build-view" id="character-build" aria-labelledby="nav-build" hidden>
+          <div class="section-heading">
+            <h1>Character Build</h1>
+            <p class="item-count">Pin gear from Items to fill your build.</p>
+          </div>
+          <aside class="build-panel" aria-labelledby="build-title">
+            <div class="build-heading">
+              <div>
+                <h2 id="build-title">Your build</h2>
+                <p id="build-status">Pin an item to add it.</p>
+              </div>
+              <button class="clear-build" id="clear-build" type="button">CLEAR</button>
+            </div>
+            <label class="build-level">Build level <input id="build-level" type="number" min="0" max="200" value="121"></label>
+            <p class="build-warning" id="build-warning" hidden></p>
+            <div class="gear-grid" id="gear-grid"></div>
+            <details class="build-stat-summary" id="build-stat-summary">
+              <summary>
+                <span>Combined gear stats</span>
+                <span class="build-stat-count" id="build-stat-count">0 stats</span>
+              </summary>
+              <div class="build-stats" id="build-stats"></div>
+            </details>
+          </aside>
+          <section class="skill-panel" aria-labelledby="skill-title">
+            <div class="skill-panel-heading">
+              <h2 id="skill-title">Skill points</h2>
+              <span id="skill-total">0 assigned</span>
+            </div>
+            <div class="skill-grid" id="skill-grid"></div>
+          </section>
+          <section class="bonus-panel" aria-labelledby="bonus-title">
+            <div class="bonus-panel-heading">
+              <h2 id="bonus-title">Build bonuses</h2>
+              <span id="active-bonus-count">0 selected</span>
+            </div>
+            <div class="bonus-groups" id="bonus-groups"></div>
+            <p class="bonus-note">Bonus selections are tracked for planning and are not added to gear totals.</p>
+          </section>
+        </section>
+
+        <section class="app-view craft-view" id="craft-recipes" aria-labelledby="nav-craft" hidden>
+          <div class="section-heading">
+            <h1>Craft</h1>
+            <p class="item-count" id="recipe-count">Loading recipes when opened...</p>
+          </div>
+          <div class="craft-toolbar">
+            <label class="search-wrap" for="recipe-search">
+              <span class="search-icon" aria-hidden="true"></span>
+              <input id="recipe-search" type="search" placeholder="Search recipes..." autocomplete="off">
+            </label>
+            <select id="recipe-profession" class="sort-filter" aria-label="Filter recipes by profession">
+              <option value="">All professions</option>
+              <option value="weaponsmithing">Weaponsmithing</option>
+              <option value="woodworking">Woodworking</option>
+              <option value="armouring">Armouring</option>
+              <option value="tailoring">Tailoring</option>
+              <option value="jeweling">Jeweling</option>
+              <option value="cooking">Cooking</option>
+              <option value="alchemism">Alchemism</option>
+              <option value="scribing">Scribing</option>
+            </select>
+          </div>
+          <p class="craft-error" id="recipe-error" role="alert" hidden></p>
+          <div class="recipe-grid" id="recipe-grid" aria-live="polite"></div>
+          <button class="load-more-button" id="recipe-load-more" type="button" hidden>LOAD MORE <span aria-hidden="true">↓</span></button>
+        </section>
+
+        <section class="app-view craft-view" id="item-craft" aria-labelledby="nav-item-craft" hidden>
+          <div class="section-heading">
+            <h1>Item Craft</h1>
+            <p class="item-count">Choose a recipe and up to six ingredients.</p>
+          </div>
+          <p class="craft-error" id="item-craft-error" role="alert" hidden></p>
+          <div class="item-craft-toolbar">
+            <label class="craft-field" for="craft-recipe-select">
+              <span>Recipe</span>
+              <select id="craft-recipe-select">
+                <option value="">Choose a recipe</option>
+              </select>
+            </label>
+            <label class="craft-field craft-level-field" for="profession-level">
+              <span>Profession level</span>
+              <input id="profession-level" type="number" min="0" max="200" value="200">
+            </label>
+          </div>
+          <p class="craft-validation" id="craft-validation" aria-live="polite">Select a recipe to see its materials and ingredient options.</p>
+          <div class="craft-recipe-details" id="craft-recipe-details"></div>
+          <section class="ingredient-builder" aria-labelledby="ingredient-builder-title">
+            <div class="ingredient-builder-heading">
+              <h2 id="ingredient-builder-title">Ingredients</h2>
+              <span id="ingredient-slot-count">0 / 6 selected</span>
+            </div>
+            <div class="ingredient-slots" id="ingredient-slots"></div>
+            <label class="search-wrap ingredient-search" for="ingredient-search">
+              <span class="search-icon" aria-hidden="true"></span>
+              <input id="ingredient-search" type="search" placeholder="Search compatible ingredients..." autocomplete="off" disabled>
+            </label>
+            <p class="ingredient-results-count" id="ingredient-results-count"></p>
+            <div class="ingredient-results" id="ingredient-results" aria-live="polite"></div>
+            <p class="craft-note">Ingredient effects are listed for reference. Slot-position effects, meta-ingredient effectiveness, and randomized final rolls are not simulated.</p>
+          </section>
         </section>
       </main>
 
