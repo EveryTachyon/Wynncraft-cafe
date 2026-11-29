@@ -17,117 +17,92 @@
       <header class="topbar">
         <a class="brand" href="#" aria-label="Wynncraft Atlas home">
           <span class="brand-mark" aria-hidden="true">W</span>
-          <span>WYNNCRAFT<span class="brand-light"> ATLAS</span></span>
+          <span>WYNNCRAFT <span class="brand-light">ITEMS</span></span>
         </a>
         <div class="topbar-right">
-          <span class="source-label">DATA SOURCE</span>
-          <span class="api-badge"><span class="status-dot" id="status-dot"></span><span id="connection-label">Connecting</span></span>
+          <span class="api-badge"><span class="status-dot"></span><span id="connection-label">Connecting</span></span>
         </div>
       </header>
 
       <main>
-        <section class="hero">
-          <div class="hero-copy">
-            <p class="eyebrow"><span class="eyebrow-line"></span> THE WYNNCRAFT ITEM INDEX</p>
-            <h1>Find your next<br><span class="heading-accent">great item.</span></h1>
-            <p class="hero-description">A live, searchable field guide to the gear of Wynn. Pulling directly from the official API, ready for your next build.</p>
-            <a class="scroll-link" href="#item-browser"><span class="scroll-icon" aria-hidden="true">↓</span> EXPLORE THE DATABASE</a>
-          </div>
-          <div class="hero-art" aria-hidden="true">
-            <div class="art-orbit orbit-one"></div>
-            <div class="art-orbit orbit-two"></div>
-            <div class="art-sigil">✳</div>
-            <div class="art-caption"><span>WYNNCRAFT API</span><span>V3 / LIVE DATA</span></div>
-            <div class="art-coordinate">39° 31' N<br>WYNN PROVINCE</div>
-          </div>
-          <div class="hero-index"><span>01</span><span class="index-rule"></span><span>FIELD GUIDE</span></div>
-        </section>
-
         <section class="database-section" id="item-browser">
           <div class="section-heading">
-            <div>
-              <p class="eyebrow"><span class="eyebrow-line"></span> EQUIPMENT DATABASE</p>
-              <h2>The armory<span class="heading-period">.</span></h2>
-            </div>
-            <p class="section-intro">Every item, one place. Narrow the list by name, type, rarity, or level.</p>
-          </div>
-
-          <div class="stats-row" aria-live="polite">
-            <div class="stat-card">
-              <span class="stat-label">ITEMS IN DATABASE</span>
-              <strong class="stat-value" id="total-count">—</strong>
-              <span class="stat-foot"><span class="stat-accent"></span> LIVE FROM WYNNCRAFT</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-label">MATCHING FILTERS</span>
-              <strong class="stat-value" id="match-count">—</strong>
-              <span class="stat-foot">CURRENT RESULTS</span>
-            </div>
-            <div class="stat-card stat-card-source">
-              <span class="stat-label">SOURCE</span>
-              <strong class="source-value">Official API <span>v3</span></strong>
-              <span class="stat-foot">api.wynncraft.com</span>
-            </div>
+            <h1>Items</h1>
+            <p class="item-count" id="total-count">Loading...</p>
           </div>
 
           <div class="browser-toolbar">
             <label class="search-wrap" for="search-input">
               <span class="search-icon" aria-hidden="true"></span>
               <input id="search-input" type="search" placeholder="Search items..." autocomplete="off" disabled>
-              <kbd>/</kbd>
             </label>
-            <button class="filter-toggle" id="filter-toggle" type="button" aria-expanded="true" aria-controls="filters">
-              <span class="filter-icon" aria-hidden="true">☷</span> FILTERS
-              <span class="toggle-chevron" aria-hidden="true">⌄</span>
-            </button>
-          </div>
-
-          <div class="filter-panel" id="filters">
-            <label class="filter-field">
-              <span>ITEM TYPE</span>
-              <select id="type-filter" disabled>
-                <option value="">All types</option>
-              </select>
-            </label>
-            <label class="filter-field">
-              <span>RARITY</span>
-              <select id="tier-filter" disabled>
-                <option value="">All rarities</option>
-              </select>
-            </label>
-            <label class="filter-field level-field">
-              <span>MINIMUM LEVEL</span>
-              <input id="level-filter" type="number" min="0" max="200" placeholder="Any level" disabled>
-            </label>
-            <label class="filter-field">
-              <span>SORT BY</span>
-              <select id="sort-filter" disabled>
-                <option value="name">Name: A to Z</option>
-                <option value="level-desc">Level: highest first</option>
-                <option value="level-asc">Level: lowest first</option>
-              </select>
-            </label>
+            <select id="sort-filter" class="sort-filter" disabled aria-label="Sort items">
+              <option value="name">Name: A to Z</option>
+              <option value="level-desc">Level: highest first</option>
+              <option value="level-asc">Level: lowest first</option>
+            </select>
             <button class="reset-button" id="reset-filters" type="button" disabled>RESET</button>
           </div>
 
+          <div class="filter-panel" id="filters">
+            <section class="filter-group" aria-labelledby="type-label">
+              <h2 id="type-label">Type</h2>
+              <div class="filter-options type-options" id="category-filters" role="group" aria-label="Item type filters"></div>
+            </section>
+            <details class="advanced-filters" open>
+              <summary>Advanced filters</summary>
+              <div class="filter-group" id="subtype-group" hidden>
+                <h2 id="subtype-label">Item subtype</h2>
+                <div class="filter-options" id="subtype-filters" role="group" aria-labelledby="subtype-label"></div>
+              </div>
+              <div class="filter-group">
+                <h2>Rarity</h2>
+                <div class="filter-options rarity-options" id="rarity-filters" role="group" aria-label="Rarity filters"></div>
+              </div>
+              <div class="filter-group level-group">
+                <h2>Level range</h2>
+                <label class="level-input">From <input id="min-level" type="number" min="0" max="200" placeholder="0" disabled></label>
+                <span class="level-separator">to</span>
+                <label class="level-input">To <input id="max-level" type="number" min="0" max="200" placeholder="200" disabled></label>
+              </div>
+            </details>
+          </div>
+
           <div class="results-header">
-            <p id="results-label">CONNECTING TO WYNNCRAFT API<span class="loading-dots" aria-hidden="true">...</span></p>
-            <span class="result-note" id="result-note">ITEM DATABASE</span>
+            <p id="results-label">Loading items...</p>
+            <span class="result-note">WYNNCRAFT ITEM DATABASE</span>
           </div>
-          <div class="item-grid" id="item-grid" aria-live="polite" aria-busy="true">
-            <div class="loading-state">
-              <span class="loader" aria-hidden="true"></span>
-              <p>Fetching the armory<span class="loading-dots">...</span></p>
-              <span>Connecting to the official Wynncraft API</span>
-            </div>
+          <div class="database-layout">
+            <section class="items-column" aria-label="Items">
+              <div class="item-grid" id="item-grid" aria-live="polite" aria-busy="true">
+                <div class="loading-state">
+                  <span class="loader" aria-hidden="true"></span>
+                  <p>Loading items...</p>
+                </div>
+              </div>
+              <div class="load-more-wrap" id="load-more-wrap" hidden>
+                <button class="load-more-button" id="load-more" type="button">LOAD MORE <span aria-hidden="true">↓</span></button>
+              </div>
+            </section>
+
+            <aside class="build-panel" aria-labelledby="build-title">
+              <div class="build-heading">
+                <div>
+                  <h2 id="build-title">Your build</h2>
+                  <p id="build-status">Pin an item to add it.</p>
+                </div>
+                <button class="clear-build" id="clear-build" type="button">CLEAR</button>
+              </div>
+              <label class="build-level">Build level <input id="build-level" type="number" min="0" max="200" value="121"></label>
+              <p class="build-warning" id="build-warning" hidden></p>
+              <div class="gear-grid" id="gear-grid"></div>
+            </aside>
           </div>
-          <div class="load-more-wrap" id="load-more-wrap" hidden>
-            <button class="load-more-button" id="load-more" type="button">LOAD MORE ITEMS <span aria-hidden="true">↓</span></button>
-          </div>
+
           <div class="error-state" id="error-state" hidden role="alert">
             <span class="error-mark" aria-hidden="true">!</span>
             <div>
-              <strong>Could not reach the item database.</strong>
+              <strong>Could not load items.</strong>
               <p id="error-message">Check your connection and try again.</p>
             </div>
             <button id="retry-button" type="button">TRY AGAIN</button>
@@ -136,8 +111,7 @@
       </main>
 
       <footer class="footer">
-        <span>WYNNCRAFT ATLAS <span class="footer-separator">/</span> A COMMUNITY DATA BROWSER</span>
-        <span>DATA PROVIDED BY <a href="https://docs.wynncraft.com/" target="_blank" rel="noreferrer">WYNNCRAFT API V3</a></span>
+        <span>Items provided by the <a href="https://docs.wynncraft.com/" target="_blank" rel="noreferrer">official Wynncraft API</a>.</span>
       </footer>
     </div>
   </body>

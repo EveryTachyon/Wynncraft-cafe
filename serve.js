@@ -4,18 +4,50 @@ const path = require("node:path");
 
 const root = __dirname;
 const port = Number(process.env.PORT) || 4173;
+const apiUrl = "https://api.wynncraft.com/v3/item/database?fullResult";
 const contentTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
 };
 
-const server = http.createServer((request, response) => {
+const server = http.createServer(async (request, response) => {
   let pathname;
   try {
     pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
   } catch {
     response.writeHead(400).end("Bad request");
+    return;
+  }
+
+  if (pathname === "/api/items") {
+    if (request.method !== "GET") {
+      response.writeHead(405, { Allow: "GET" }).end("Method not allowed");
+      return;
+    }
+
+    try {
+      const upstream = await fetch(apiUrl, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(30000),
+      });
+      const content = Buffer.from(await upstream.arrayBuffer());
+      response.writeHead(upstream.status, {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(content);
+    } catch (error) {
+      const message = error.name === "TimeoutError"
+        ? "The Wynncraft API request timed out."
+        : "Could not connect to the Wynncraft API.";
+      console.error(message, error);
+      response.writeHead(error.name === "TimeoutError" ? 504 : 502, {
+        "Content-Type": "application/json; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(JSON.stringify({ error: message }));
+    }
     return;
   }
 
