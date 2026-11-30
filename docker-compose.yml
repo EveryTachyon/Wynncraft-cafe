@@ -1,0 +1,21 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      PORT: "4174"
+    expose:
+      - "4174"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      - backend
+    environment:
+      HOST: 0.0.0.0
+      PORT: "4173"
+      RUST_BACKEND_URL: http://backend:4174
+    ports:
+      - "127.0.0.1:4173:4173"

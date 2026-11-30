@@ -1,0 +1,306 @@
+function getEquippedSlot(item) {
+  return GEAR_SLOTS.find((slot) => equipped[slot.key] && getItemKey(equipped[slot.key]) === getItemKey(item))?.key || "";
+}
+
+function getTargetSlot(item) {
+  if (item.type === "weapon") return "weapon";
+  if (item.type === "armour" && GEAR_SLOTS.some((slot) => slot.key === item.subType)) return item.subType;
+  if (item.type !== "accessory") return "";
+  if (item.subType === "ring") return !equipped.ring1 ? "ring1" : !equipped.ring2 ? "ring2" : "ring1";
+  return GEAR_SLOTS.some((slot) => slot.key === item.subType) ? item.subType : "";
+}
+
+function createGearSlot(slot) {
+  const card = document.createElement("article");
+  card.className = `gear-slot${equipped[slot.key] ? " is-equipped" : ""}`;
+
+  const icon = document.createElement("span");
+  icon.className = "gear-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = slot.icon;
+
+  const details = document.createElement("div");
+  details.className = "gear-details";
+  const label = document.createElement("span");
+  label.className = "gear-label";
+  label.textContent = slot.label;
+  const name = document.createElement("strong");
+  name.className = "gear-name";
+  const health = document.createElement("span");
+  health.className = "gear-health";
+  const meta = document.createElement("span");
+  meta.className = "gear-meta";
+
+  if (equipped[slot.key]) {
+    const item = equipped[slot.key];
+    name.textContent = getItemName(item);
+    health.textContent = `♥ ${getItemHealth(item).toLocaleString()}`;
+    meta.textContent = `Lv. ${getItemLevel(item)} · ${Number(item.powderSlots) || 0} slots`;
+    name.title = getItemName(item);
+  } else {
+    name.textContent = `No ${slot.label.toLocaleLowerCase()}`;
+    health.textContent = "♥ 0";
+    meta.textContent = "Lv. 0 · 0 slots";
+  }
+
+  details.append(label, name, health, meta);
+  card.append(icon, details);
+  if (equipped[slot.key]) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-slot";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Remove ${getItemName(equipped[slot.key])} from ${slot.label}`);
+    remove.addEventListener("click", () => {
+      delete equipped[slot.key];
+      renderGear();
+      render();
+    });
+    card.append(remove);
+  }
+  return card;
+}
+
+function getRawStatValue(value) {
+  if (value && typeof value === "object") {
+    if (value.raw !== undefined) return Number(value.raw) || 0;
+    if (value.min !== undefined) return Number(value.min) || 0;
+    if (value.max !== undefined) return Number(value.max) || 0;
+  }
+  return Number(value) || 0;
+}
+
+function getItemHealth(item) {
+  return getRawStatValue(item.base?.baseHealth) + getRawStatValue(item.identifications?.rawHealth);
+}
+
+function getGearSkillRequirements() {
+  const requirements = Object.fromEntries(SKILLS.map((skill) => [skill.key, 0]));
+  Object.values(equipped).forEach((item) => {
+    SKILLS.forEach(({ key }) => {
+      requirements[key] = Math.max(requirements[key], Number(item.requirements?.[key]) || 0);
+    });
+  });
+  return requirements;
+}
+
+function updateSkillPoints() {
+  const requirements = getGearSkillRequirements();
+  const assignedTotal = SKILLS.reduce((total, skill) => total + skillAllocations[skill.key], 0);
+  const requiredTotal = Object.values(requirements).reduce((total, value) => total + value, 0);
+  elements.skillTotal.textContent = `${assignedTotal.toLocaleString()} assigned · ${requiredTotal.toLocaleString()} gear req`;
+  SKILLS.forEach(({ key }) => {
+    const card = elements.skillGrid.querySelector(`[data-skill-card="${key}"]`);
+    if (!card) return;
+    const assigned = skillAllocations[key];
+    const required = requirements[key];
+    card.classList.toggle("meets-requirement", required > 0 && assigned >= required);
+    card.querySelector("[data-assigned-value]").textContent = assigned.toLocaleString();
+    card.querySelector("[data-gear-requirement]").textContent = required.toLocaleString();
+  });
+}
+
+function renderSkillPoints() {
+  elements.skillGrid.replaceChildren();
+  SKILLS.forEach((skill) => {
+    const card = document.createElement("article");
+    card.className = `skill-card skill-${skill.key}`;
+    card.dataset.skillCard = skill.key;
+    const heading = document.createElement("h3");
+    const icon = document.createElement("span");
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = skill.icon;
+    const name = document.createElement("span");
+    name.textContent = skill.label;
+    heading.append(icon, name);
+
+    const inputLabel = document.createElement("label");
+    inputLabel.className = "skill-input-label";
+    inputLabel.textContent = "Assign";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "0";
+    input.max = "200";
+    input.step = "1";
+    input.value = String(skillAllocations[skill.key]);
+    input.setAttribute("aria-label", `Assigned ${skill.label} points`);
+    input.addEventListener("input", () => {
+      skillAllocations[skill.key] = Math.max(0, Math.min(200, Math.floor(Number(input.value) || 0)));
+      input.value = String(skillAllocations[skill.key]);
+      updateSkillPoints();
+    });
+    inputLabel.append(input);
+
+    const assignedRow = document.createElement("div");
+    assignedRow.className = "skill-point-row";
+    assignedRow.append(document.createTextNode("Assigned"));
+    const assigned = document.createElement("strong");
+    assigned.dataset.assignedValue = "";
+    assigned.textContent = String(skillAllocations[skill.key]);
+    assignedRow.append(assigned);
+
+    const requirementRow = document.createElement("div");
+    requirementRow.className = "skill-point-row";
+    requirementRow.append(document.createTextNode("Gear req"));
+    const requirement = document.createElement("strong");
+    requirement.dataset.gearRequirement = "";
+    requirementRow.append(requirement);
+
+    card.append(heading, inputLabel, assignedRow, requirementRow);
+    elements.skillGrid.append(card);
+  });
+  updateSkillPoints();
+}
+
+function getNumericStatComponents(value) {
+  const toNumber = (entry) => entry === null || entry === undefined || !Number.isFinite(Number(entry))
+    ? null
+    : Number(entry);
+  if (!value || typeof value !== "object") {
+    const number = toNumber(value);
+    return number === null ? null : { min: number, max: number, raw: number };
+  }
+
+  const min = toNumber(value.min);
+  const max = toNumber(value.max);
+  const raw = toNumber(value.raw);
+  const fallback = raw ?? min ?? max;
+  if (fallback === null) return null;
+  return {
+    min: min ?? fallback,
+    max: max ?? fallback,
+    raw,
+  };
+}
+
+function renderBuildStats() {
+  const totals = new Map();
+  Object.values(equipped).forEach((item) => {
+    [
+      { prefix: "base", values: item.base || {} },
+      { prefix: "identification", values: item.identifications || {} },
+    ].forEach(({ prefix, values }) => {
+      Object.entries(values).forEach(([key, value]) => {
+        const parts = getNumericStatComponents(value);
+        if (!parts) return;
+        const id = `${prefix}:${key}`;
+        const total = totals.get(id) || {
+          key,
+          group: prefix === "base" ? "Base stats" : getIdentificationGroup(key),
+          base: prefix === "base",
+          min: 0,
+          max: 0,
+          raw: 0,
+          rawCount: 0,
+          count: 0,
+        };
+        total.min += parts.min;
+        total.max += parts.max;
+        if (parts.raw !== null) {
+          total.raw += parts.raw;
+          total.rawCount += 1;
+        }
+        total.count += 1;
+        totals.set(id, total);
+      });
+    });
+  });
+
+  elements.buildStats.replaceChildren();
+  elements.buildStatCount.textContent = `${totals.size} stats`;
+  elements.buildStatSummary.open = Object.keys(equipped).length > 0;
+  if (!totals.size) {
+    const empty = document.createElement("p");
+    empty.className = "build-stats-empty";
+    empty.textContent = "Pin gear to see combined stats.";
+    elements.buildStats.append(empty);
+    return;
+  }
+
+  const grouped = new Map();
+  totals.forEach((total) => {
+    if (!grouped.has(total.group)) grouped.set(total.group, []);
+    grouped.get(total.group).push(total);
+  });
+  grouped.forEach((stats, group) => {
+    const section = document.createElement("section");
+    section.className = "build-stat-group";
+    const heading = document.createElement("h3");
+    heading.textContent = group;
+    const list = document.createElement("dl");
+    stats.sort((a, b) => a.key.localeCompare(b.key)).forEach((stat) => {
+      const label = document.createElement("dt");
+      label.textContent = formatStatLabel(stat.base ? stat.key.replace(/^base/, "") : stat.key);
+      const amount = document.createElement("dd");
+      const value = { min: stat.min, max: stat.max };
+      if (stat.rawCount === stat.count) value.raw = stat.raw;
+      amount.textContent = stat.min === stat.max
+        ? formatStatValue(stat.key, stat.min, stat.base)
+        : formatStatValue(stat.key, value, stat.base);
+      if (amount.textContent.startsWith("-")) amount.classList.add("is-negative");
+      list.append(label, amount);
+    });
+    section.append(heading, list);
+    elements.buildStats.append(section);
+  });
+}
+
+function renderBonuses() {
+  elements.bonusGroups.replaceChildren();
+  Object.entries(BUILD_BONUSES).forEach(([group, bonuses]) => {
+    const details = document.createElement("details");
+    details.className = "bonus-group";
+    details.open = true;
+    const heading = document.createElement("summary");
+    const selectedCount = bonuses.filter((bonus) => activeBonuses.has(bonus.id)).length;
+    heading.textContent = `${group} · ${selectedCount}/${bonuses.length}`;
+    const options = document.createElement("div");
+    options.className = "bonus-options";
+    bonuses.forEach((bonus) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "bonus-option";
+      button.textContent = bonus.label;
+      button.setAttribute("aria-pressed", String(activeBonuses.has(bonus.id)));
+      button.addEventListener("click", () => {
+        if (activeBonuses.has(bonus.id)) activeBonuses.delete(bonus.id);
+        else activeBonuses.add(bonus.id);
+        renderBonuses();
+      });
+      options.append(button);
+    });
+    details.append(heading, options);
+    elements.bonusGroups.append(details);
+  });
+  elements.activeBonusCount.textContent = `${activeBonuses.size} selected`;
+}
+
+function renderGear() {
+  elements.gearGrid.replaceChildren(...GEAR_SLOTS.map(createGearSlot));
+  renderSkillPoints();
+  renderBuildStats();
+  const selected = Object.values(equipped);
+  elements.buildStatus.textContent = `${selected.length} of ${GEAR_SLOTS.length} items equipped`;
+  const requiredLevel = selected.reduce((highest, item) => Math.max(highest, getItemLevel(item)), 0);
+  const buildLevel = Number(elements.buildLevel.value) || 0;
+  if (requiredLevel > buildLevel) {
+    elements.buildWarning.hidden = false;
+    elements.buildWarning.textContent = `Build level is below the level ${requiredLevel} gear requirement.`;
+  } else {
+    elements.buildWarning.hidden = true;
+  }
+}
+
+function toggleEquipment(item) {
+  const existingSlot = getEquippedSlot(item);
+  if (existingSlot) {
+    delete equipped[existingSlot];
+  } else {
+    const slot = getTargetSlot(item);
+    if (!slot) return;
+    equipped[slot] = item;
+  }
+  renderGear();
+  render();
+}
+

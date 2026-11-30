@@ -1008,6 +1008,13 @@ button, select { cursor: pointer; }
 .character-build-view .skill-panel,
 .character-build-view .bonus-panel { margin-top: 12px; }
 
+.optimizer-panel { margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); background: #151713; }
+.optimizer-panel > h2 { margin: 0 0 10px; color: #dce0d4; font: 500 14px var(--display); }
+.optimizer-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px; align-items: end; }
+.optimizer-check { display: flex; align-items: center; gap: 7px; min-height: 42px; color: var(--muted); font: 9px var(--mono); }
+.optimizer-check input { accent-color: var(--accent); }
+.optimizer-status { margin: 9px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+
 .craft-toolbar,
 .item-craft-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 9px; margin-bottom: 14px; }
 .craft-toolbar .search-wrap,

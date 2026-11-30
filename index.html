@@ -67,9 +67,9 @@
               </div>
               <div class="filter-group level-group">
                 <h2>Level range</h2>
-                <label class="level-input">From <input id="min-level" type="number" min="0" max="200" placeholder="0" disabled></label>
+                <label class="level-input">From <input id="min-level" type="number" min="0" max="121" placeholder="0" disabled></label>
                 <span class="level-separator">to</span>
-                <label class="level-input">To <input id="max-level" type="number" min="0" max="200" placeholder="200" disabled></label>
+                <label class="level-input">To <input id="max-level" type="number" min="0" max="121" placeholder="121" disabled></label>
               </div>
             </details>
             <details class="identification-filter">
@@ -145,8 +145,42 @@
         <section class="app-view character-build-view" id="character-build" aria-labelledby="nav-build" hidden>
           <div class="section-heading">
             <h1>Character Build</h1>
-            <p class="item-count">Pin gear from Items to fill your build.</p>
+            <p class="item-count">Find a gear set that fits your level and skill-point budget.</p>
           </div>
+          <section class="optimizer-panel" aria-labelledby="build-optimizer-title">
+            <h2 id="build-optimizer-title">Build optimizer</h2>
+            <div class="optimizer-controls">
+              <label class="craft-field" for="build-class">
+                <span>Character class</span>
+                <select id="build-class">
+                  <option value="">Choose a class</option>
+                  <option value="warrior">Warrior</option>
+                  <option value="archer">Archer</option>
+                  <option value="mage">Mage</option>
+                  <option value="assassin">Assassin</option>
+                  <option value="shaman">Shaman</option>
+                </select>
+              </label>
+              <label class="craft-field" for="build-focus">
+                <span>Build focus</span>
+                <select id="build-focus">
+                  <option value="damage">Damage</option>
+                  <option value="defense">Defense</option>
+                  <option value="balanced" selected>Balanced</option>
+                </select>
+              </label>
+              <label class="optimizer-check">
+                <input id="include-quest-items" type="checkbox" checked>
+                Include quest items
+              </label>
+              <label class="optimizer-check">
+                <input id="include-untradeable-items" type="checkbox" checked>
+                Include untradeable items
+              </label>
+              <button class="load-more-button" id="optimize-build" type="button" disabled>FIND BEST BUILD</button>
+            </div>
+            <p class="optimizer-status" id="build-optimizer-status" role="status">Waiting for item data.</p>
+          </section>
           <aside class="build-panel" aria-labelledby="build-title">
             <div class="build-heading">
               <div>
@@ -155,7 +189,7 @@
               </div>
               <button class="clear-build" id="clear-build" type="button">CLEAR</button>
             </div>
-            <label class="build-level">Build level <input id="build-level" type="number" min="0" max="200" value="121"></label>
+            <label class="build-level">Build level <input id="build-level" type="number" min="0" max="121" value="121"></label>
             <p class="build-warning" id="build-warning" hidden></p>
             <div class="gear-grid" id="gear-grid"></div>
             <details class="build-stat-summary" id="build-stat-summary">
@@ -228,6 +262,21 @@
               <input id="profession-level" type="number" min="0" max="200" value="200">
             </label>
           </div>
+          <section class="optimizer-panel" aria-labelledby="craft-optimizer-title">
+            <h2 id="craft-optimizer-title">Craft optimizer</h2>
+            <div class="optimizer-controls">
+              <label class="craft-field" for="craft-focus">
+                <span>Craft focus</span>
+                <select id="craft-focus">
+                  <option value="damage">Damage</option>
+                  <option value="defense">Defense</option>
+                  <option value="balanced" selected>Balanced</option>
+                </select>
+              </label>
+              <button class="load-more-button" id="optimize-craft" type="button" disabled>FIND BEST INGREDIENTS</button>
+            </div>
+            <p class="optimizer-status" id="craft-optimizer-status" role="status">Choose a recipe to optimize its ingredients.</p>
+          </section>
           <p class="craft-validation" id="craft-validation" aria-live="polite">Select a recipe to see its materials and ingredient options.</p>
           <div class="craft-recipe-details" id="craft-recipe-details"></div>
           <section class="ingredient-builder" aria-labelledby="ingredient-builder-title">
