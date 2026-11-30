@@ -1,0 +1,16 @@
+# Rust build output
+/target/
+/backend/target/
+
+# Node dependencies and logs
+/node_modules/
+*.log
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Operating system files
+.DS_Store
+Thumbs.db
