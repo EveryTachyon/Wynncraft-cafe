@@ -209,6 +209,11 @@ function initializeApplication() {
   });
   elements.buildLevel.addEventListener("input", () => {
     clampLevelInput(elements.buildLevel);
+    let remainingPoints = getSkillPointBudget(elements.buildLevel.value);
+    SKILLS.forEach(({ key }) => {
+      skillAllocations[key] = Math.min(skillAllocations[key], remainingPoints);
+      remainingPoints -= skillAllocations[key];
+    });
     renderGear();
   });
   elements.detailClose.addEventListener("click", () => {

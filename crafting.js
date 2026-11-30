@@ -284,10 +284,10 @@ function renderIngredientResults() {
   }
   elements.ingredientSearch.disabled = ingredients.length === 0;
   const skill = getRecipeSkill(recipe);
-  const recipeLevel = getRecipeLevelRange(recipe).minimum;
+  const professionLevel = Number(elements.professionLevel.value) || 0;
   const matches = ingredients.filter((ingredient) => {
     const level = getIngredientLevel(ingredient);
-    if (level !== null && level >= recipeLevel) return false;
+    if (level !== null && level > professionLevel) return false;
     const compatibleSkills = getIngredientProfessions(ingredient);
     if (skill && compatibleSkills.length && !compatibleSkills.includes(skill)) return false;
     const haystack = `${getIngredientName(ingredient)} ${ingredientPreview(ingredient)}`.toLocaleLowerCase();

@@ -84,16 +84,32 @@ function getGearSkillRequirements() {
   return requirements;
 }
 
+function getGearSkillBonuses() {
+  const bonuses = Object.fromEntries(SKILLS.map((skill) => [skill.key, 0]));
+  Object.values(equipped).forEach((item) => {
+    SKILLS.forEach(({ key }) => {
+      const rawKey = `raw${key[0].toLocaleUpperCase()}${key.slice(1)}`;
+      bonuses[key] += getRawStatValue(item.identifications?.[key] ?? item.identifications?.[rawKey]);
+    });
+  });
+  return bonuses;
+}
+
 function updateSkillPoints() {
   const requirements = getGearSkillRequirements();
+  const bonuses = getGearSkillBonuses();
   const assignedTotal = SKILLS.reduce((total, skill) => total + skillAllocations[skill.key], 0);
-  const requiredTotal = Object.values(requirements).reduce((total, value) => total + value, 0);
-  elements.skillTotal.textContent = `${assignedTotal.toLocaleString()} assigned · ${requiredTotal.toLocaleString()} gear req`;
+  const requiredTotal = SKILLS.reduce(
+    (total, { key }) => total + Math.max(0, requirements[key] - bonuses[key]),
+    0,
+  );
+  const budget = getSkillPointBudget(elements.buildLevel.value);
+  elements.skillTotal.textContent = `${assignedTotal.toLocaleString()} / ${budget.toLocaleString()} assigned · ${requiredTotal.toLocaleString()} gear req`;
   SKILLS.forEach(({ key }) => {
     const card = elements.skillGrid.querySelector(`[data-skill-card="${key}"]`);
     if (!card) return;
     const assigned = skillAllocations[key];
-    const required = requirements[key];
+    const required = Math.max(0, requirements[key] - bonuses[key]);
     card.classList.toggle("meets-requirement", required > 0 && assigned >= required);
     card.querySelector("[data-assigned-value]").textContent = assigned.toLocaleString();
     card.querySelector("[data-gear-requirement]").textContent = required.toLocaleString();
@@ -120,12 +136,19 @@ function renderSkillPoints() {
     const input = document.createElement("input");
     input.type = "number";
     input.min = "0";
-    input.max = "200";
+    input.max = String(getSkillPointBudget(elements.buildLevel.value));
     input.step = "1";
     input.value = String(skillAllocations[skill.key]);
     input.setAttribute("aria-label", `Assigned ${skill.label} points`);
     input.addEventListener("input", () => {
-      skillAllocations[skill.key] = Math.max(0, Math.min(200, Math.floor(Number(input.value) || 0)));
+      const otherAllocations = SKILLS
+        .filter(({ key }) => key !== skill.key)
+        .reduce((total, { key }) => total + skillAllocations[key], 0);
+      const available = Math.max(0, getSkillPointBudget(elements.buildLevel.value) - otherAllocations);
+      skillAllocations[skill.key] = Math.max(0, Math.min(
+        available,
+        Math.floor(Number(input.value) || 0),
+      ));
       input.value = String(skillAllocations[skill.key]);
       updateSkillPoints();
     });

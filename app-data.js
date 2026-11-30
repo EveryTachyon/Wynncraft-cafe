@@ -1,6 +1,7 @@
 const API_URL = "/api/items";
 const PAGE_SIZE = 30;
 const MAX_CHARACTER_LEVEL = 121;
+const MAX_SKILL_POINTS = 200;
 const CATEGORY_LABELS = {
   weapon: "Weapons",
   armour: "Armours",
@@ -172,4 +173,9 @@ const optimizerDataReady = {
   recipes: false,
   ingredients: false,
 };
+
+function getSkillPointBudget(level) {
+  const parsedLevel = Math.floor(Number(level) || 0);
+  return Math.min(MAX_SKILL_POINTS, Math.max(0, (parsedLevel - 1) * 2));
+}
 

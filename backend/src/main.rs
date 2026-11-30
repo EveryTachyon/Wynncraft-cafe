@@ -55,7 +55,6 @@ struct CraftRequest {
 
 #[derive(Clone)]
 struct Candidate {
-    key: String,
     item: Value,
     score: f64,
     requirements: [i32; 5],
@@ -295,9 +294,17 @@ fn optimize_craft_for(
     let profession = recipe_profession(recipe);
     let mut candidates: Vec<(f64, Value)> = ingredients
         .iter()
-        .filter(|ingredient| ingredient_level(ingredient).is_none_or(|level| level < recipe_level))
+        .filter(|ingredient| {
+            ingredient_level(ingredient)
+                .is_none_or(|level| level <= request.profession_level)
+        })
         .filter(|ingredient| ingredient_matches_profession(ingredient, &profession))
-        .map(|ingredient| (score_stats(ingredient.get("identifications"), &request.focus), ingredient.clone()))
+        .map(|ingredient| {
+            (
+                score_stats(ingredient_stats(ingredient), &request.focus),
+                ingredient.clone(),
+            )
+        })
         .collect();
     candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
     if candidates.is_empty() {
@@ -305,12 +312,15 @@ fn optimize_craft_for(
     }
 
     let selected: Vec<Value> = (0..6)
-        .map(|index| candidates[index % candidates.len()].1.clone())
+        .map(|index| {
+            let candidate_index = if candidates.len() < 6 { 0 } else { index };
+            candidates[candidate_index].1.clone()
+        })
         .collect();
     let combined_stats = combine_ingredient_stats(&selected);
     let score = selected
         .iter()
-        .map(|ingredient| score_stats(ingredient.get("identifications"), &request.focus))
+        .map(|ingredient| score_stats(ingredient_stats(ingredient), &request.focus))
         .sum::<f64>();
 
     Ok(json!({
@@ -376,7 +386,13 @@ fn is_quest_item(item: &Value) -> bool {
         || item
             .get("restrictions")
             .and_then(Value::as_array)
-            .is_some_and(|values| values.iter().any(|value| value.as_str() == Some("quest")))
+            .is_some_and(|values| {
+                values.iter().any(|value| {
+                    value
+                        .as_str()
+                        .is_some_and(|restriction| restriction.eq_ignore_ascii_case("quest"))
+                })
+            })
 }
 
 fn is_tradeable(item: &Value) -> bool {
@@ -384,6 +400,18 @@ fn is_tradeable(item: &Value) -> bool {
         || item.get("tradable").and_then(Value::as_bool) == Some(false)
         || item.get("untradeable").and_then(Value::as_bool) == Some(true)
         || item.get("untradable").and_then(Value::as_bool) == Some(true)
+        || item
+            .get("restrictions")
+            .and_then(Value::as_array)
+            .is_some_and(|values| {
+                values.iter().any(|value| {
+                    value.as_str().is_some_and(|restriction| {
+                        ["untradeable", "untradable", "soulbound"]
+                            .iter()
+                            .any(|blocked| restriction.eq_ignore_ascii_case(blocked))
+                    })
+                })
+            })
     {
         return false;
     }
@@ -399,7 +427,6 @@ fn make_candidate(item: Value, focus: &str) -> Candidate {
         score += item.get("averageDps").and_then(number_value).unwrap_or(0.0);
     }
     Candidate {
-        key: record_key(&item),
         item,
         score,
         requirements,
@@ -408,7 +435,11 @@ fn make_candidate(item: Value, focus: &str) -> Candidate {
 }
 
 fn candidate_rank(candidate: &Candidate) -> f64 {
-    let requirement_cost: i32 = candidate.requirements.iter().map(|value| value.max(0)).sum();
+    let requirement_cost: i32 = candidate
+        .requirements
+        .iter()
+        .map(|value| (*value).max(0))
+        .sum();
     let gear_credit: i32 = candidate.skill_bonuses.iter().sum();
     candidate.score - f64::from((requirement_cost - gear_credit).max(0)) * 0.25
 }
@@ -589,34 +620,72 @@ fn recipe_profession(recipe: &Value) -> String {
 
 fn ingredient_level(ingredient: &Value) -> Option<u16> {
     ingredient
-        .get("requirements")
-        .and_then(|value| value.get("level"))
-        .or_else(|| ingredient.get("level"))
+        .get("level")
+        .or_else(|| ingredient.get("craftingLevel"))
+        .or_else(|| {
+            ingredient
+                .get("requirements")
+                .and_then(|value| value.get("level"))
+        })
         .and_then(number_value)
         .map(|value| value.max(0.0) as u16)
 }
 
 fn ingredient_matches_profession(ingredient: &Value, profession: &str) -> bool {
-    let Some(skills) = ingredient
-        .get("requirements")
-        .and_then(|value| value.get("skills"))
-        .and_then(Value::as_array)
-    else {
+    let skills = [
+        "professions",
+        "skills",
+        "profession",
+        "skill",
+        "craftingSkills",
+        "craftingSkill",
+    ]
+    .iter()
+    .find_map(|field| ingredient.get(field).filter(|value| !value.is_null()))
+    .or_else(|| {
+        ingredient
+            .get("requirements")
+            .and_then(|value| value.get("skills"))
+            .filter(|value| !value.is_null())
+    });
+    let Some(skills) = skills else {
         return true;
     };
-    skills.is_empty()
-        || skills
-            .iter()
-            .any(|skill| skill.as_str().is_some_and(|value| value.eq_ignore_ascii_case(profession)))
+
+    match skills {
+        Value::String(skill) => skill.is_empty() || skill.eq_ignore_ascii_case(profession),
+        Value::Array(skills) => {
+            skills.is_empty()
+                || skills.iter().any(|skill| {
+                    skill
+                        .as_str()
+                        .is_some_and(|value| value.eq_ignore_ascii_case(profession))
+                })
+        }
+        Value::Object(skills) => {
+            let enabled: Vec<&str> = skills
+                .iter()
+                .filter_map(|(skill, enabled)| enabled.as_bool().filter(|value| *value).map(|_| skill.as_str()))
+                .collect();
+            enabled.is_empty()
+                || enabled
+                    .iter()
+                    .any(|skill| skill.eq_ignore_ascii_case(profession))
+        }
+        _ => true,
+    }
+}
+
+fn ingredient_stats(ingredient: &Value) -> Option<&Value> {
+    ["identifications", "modifiers", "stats"]
+        .iter()
+        .find_map(|field| ingredient.get(field).filter(|value| !value.is_null()))
 }
 
 fn combine_ingredient_stats(ingredients: &[Value]) -> Value {
     let mut totals: HashMap<String, (f64, f64)> = HashMap::new();
     for ingredient in ingredients {
-        let Some(ids) = ingredient
-            .get("identifications")
-            .and_then(Value::as_object)
-        else {
+        let Some(ids) = ingredient_stats(ingredient).and_then(Value::as_object) else {
             continue;
         };
         for (key, value) in ids {
@@ -717,5 +786,73 @@ mod tests {
         let item = json!({ "type": "armour", "subType": "helmet" });
         assert!(item_fits_slot(&item, "helmet"));
         assert!(!item_fits_slot(&item, "boots"));
+    }
+
+    #[test]
+    fn craft_uses_profession_level_to_filter_ingredients() {
+        let recipes = vec![json!({
+            "name": "Test recipe",
+            "skill": "Tailoring",
+            "level": { "minimum": 40, "maximum": 50 }
+        })];
+        let ingredients = vec![
+            json!({
+                "name": "Low level",
+                "level": 20,
+                "profession": "tailoring",
+                "identifications": { "health": 1 }
+            }),
+            json!({
+                "name": "Available at player level",
+                "craftingLevel": 50,
+                "skills": ["tailoring"],
+                "modifiers": { "health": 10 }
+            }),
+            json!({
+                "name": "Too high",
+                "level": 61,
+                "profession": "tailoring",
+                "identifications": { "health": 100 }
+            }),
+        ];
+        let result = optimize_craft_for(
+            &recipes,
+            &ingredients,
+            CraftRequest {
+                recipe_key: "Test recipe".to_string(),
+                profession_level: 60,
+                focus: "defense".to_string(),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            result["ingredients"][0]["name"],
+            "Available at player level"
+        );
+        assert_eq!(result["combinedStats"]["health"]["min"], 60.0);
+    }
+
+    #[test]
+    fn ingredient_profession_metadata_matches_ui_supported_shapes() {
+        assert!(ingredient_matches_profession(
+            &json!({ "craftingSkills": ["Tailoring", "Woodworking"] }),
+            "tailoring"
+        ));
+        assert!(ingredient_matches_profession(
+            &json!({ "professions": { "tailoring": true, "cooking": false } }),
+            "TAILORING"
+        ));
+        assert!(!ingredient_matches_profession(
+            &json!({ "skill": "Cooking" }),
+            "tailoring"
+        ));
+    }
+
+    #[test]
+    fn item_restrictions_control_quest_and_tradeable_filters_case_insensitively() {
+        let item = json!({ "restrictions": ["Quest", "Soulbound"] });
+        assert!(is_quest_item(&item));
+        assert!(!is_tradeable(&item));
     }
 }
