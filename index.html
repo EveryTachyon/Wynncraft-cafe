@@ -192,6 +192,22 @@
             <label class="build-level">Build level <input id="build-level" type="number" min="0" max="121" value="121"></label>
             <p class="build-warning" id="build-warning" hidden></p>
             <div class="gear-grid" id="gear-grid"></div>
+            <section class="combat-panel" aria-labelledby="combat-title">
+              <div class="combat-panel-heading">
+                <h3 id="combat-title">Damage estimate</h3>
+                <span>vs. weapon only</span>
+              </div>
+              <div class="combat-controls">
+                <label for="spell-multiplier">Spell multiplier (%)
+                  <input id="spell-multiplier" type="number" min="0" max="10000" step="1" value="100">
+                </label>
+                <label for="spell-casts-per-second">Casts / second
+                  <input id="spell-casts-per-second" type="number" min="0" max="20" step="0.1" value="1">
+                </label>
+              </div>
+              <div class="combat-summary" id="combat-summary" aria-live="polite"></div>
+              <p class="combat-note">Estimate uses average weapon DPS, general damage IDs, and Strength. Spell multiplier and cast rate are user inputs; class-specific spell effects, elemental splits, critical hits, powders, buffs, and enemy defense are not simulated.</p>
+            </section>
             <details class="build-stat-summary" id="build-stat-summary">
               <summary>
                 <span>Combined gear stats</span>

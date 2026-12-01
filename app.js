@@ -176,6 +176,9 @@ function initializeApplication() {
   elements.ingredientSearch.addEventListener("input", renderIngredientResults);
   elements.optimizeBuild.addEventListener("click", optimizeBuild);
   elements.optimizeCraft.addEventListener("click", optimizeCraft);
+  [elements.spellMultiplier, elements.spellCastsPerSecond].forEach((input) => {
+    input.addEventListener("input", renderCombatSummary);
+  });
 
   elements.categories.addEventListener("click", (event) => handleFilterClick(event, elements.categories));
   elements.subtypes.addEventListener("click", (event) => handleFilterClick(event, elements.subtypes));

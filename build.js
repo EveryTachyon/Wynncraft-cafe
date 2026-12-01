@@ -155,6 +155,7 @@ function renderSkillPoints() {
       ));
       input.value = String(skillAllocations[skill.key]);
       updateSkillPoints();
+      renderCombatSummary();
     });
     inputLabel.append(input);
 
@@ -272,6 +273,133 @@ function renderBuildStats() {
   });
 }
 
+function getCombinedDamageId(match) {
+  return Object.values(equipped).reduce((total, item) => {
+    return total + Object.entries(item.identifications || {}).reduce((itemTotal, [key, value]) => {
+      const normalized = key.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!match(normalized)) return itemTotal;
+      const parts = getNumericStatComponents(value);
+      const amount = parts ? (parts.raw ?? (parts.min + parts.max) / 2) : 0;
+      return itemTotal + amount;
+    }, 0);
+  }, 0);
+}
+
+function getSkillDamagePercent(points) {
+  const curve = [
+    [0, 0], [25, 23.8], [50, 40], [75, 53], [100, 65], [125, 74], [150, 80.8],
+  ];
+  const bounded = Math.max(0, Math.min(150, points));
+  for (let index = 1; index < curve.length; index += 1) {
+    const [endPoints, endPercent] = curve[index];
+    if (bounded <= endPoints) {
+      const [startPoints, startPercent] = curve[index - 1];
+      const progress = (bounded - startPoints) / (endPoints - startPoints);
+      return startPercent + progress * (endPercent - startPercent);
+    }
+  }
+  return 80.8;
+}
+
+function getWeaponAttacksPerSecond(weapon) {
+  const speed = String(weapon.attackSpeed || "").toLocaleLowerCase().replace(/[^a-z]/g, "");
+  return ({
+    superslow: 0.51,
+    veryslow: 0.83,
+    slow: 1.5,
+    normal: 2.05,
+    fast: 2.5,
+    veryfast: 3.1,
+    superfast: 4.3,
+  })[speed] || 0;
+}
+
+function calculateCombatEstimates() {
+  const weapon = equipped.weapon;
+  const weaponDps = Number(weapon?.averageDps);
+  if (!weapon || !Number.isFinite(weaponDps) || weaponDps <= 0) return null;
+
+  const attacksPerSecond = getWeaponAttacksPerSecond(weapon);
+  const spellMultiplierInput = Number(elements.spellMultiplier.value);
+  const castsPerSecondInput = Number(elements.spellCastsPerSecond.value);
+  const spellMultiplier = Math.min(10000, Math.max(0, Number.isFinite(spellMultiplierInput) ? spellMultiplierInput : 0)) / 100;
+  const castsPerSecond = Math.min(20, Math.max(0, Number.isFinite(castsPerSecondInput) ? castsPerSecondInput : 0));
+  const strength = skillAllocations.strength + getGearSkillBonuses().strength;
+  const strengthDamage = getSkillDamagePercent(strength);
+  const generalDamage = getCombinedDamageId((key) => ["damage", "damagebonus", "alldamage"].includes(key));
+  const mainAttackDamage = getCombinedDamageId((key) => key === "mainattackdamage");
+  const spellDamage = getCombinedDamageId((key) => key === "spelldamage");
+  const rawMainAttackDamage = getCombinedDamageId((key) => key === "rawmainattackdamage");
+  const rawSpellDamage = getCombinedDamageId((key) => key === "rawspelldamage");
+
+  const attackMultiplier = Math.max(0, 1 + (generalDamage + mainAttackDamage + strengthDamage) / 100);
+  const spellDamageMultiplier = Math.max(0, 1 + (generalDamage + spellDamage + strengthDamage) / 100);
+  const baseAttackHit = attacksPerSecond ? weaponDps / attacksPerSecond : null;
+  const attackHit = baseAttackHit === null
+    ? null
+    : Math.max(0, baseAttackHit * attackMultiplier + rawMainAttackDamage);
+  const baseSpellHit = weaponDps * spellMultiplier;
+  const spellHit = Math.max(0, baseSpellHit * spellDamageMultiplier + rawSpellDamage);
+  const attackDps = attackHit === null ? null : attackHit * attacksPerSecond;
+  const baseSpellDps = baseSpellHit * castsPerSecond;
+  const spellDps = spellHit * castsPerSecond;
+
+  return {
+    attackHit,
+    baseAttackHit,
+    attackDps,
+    baseAttackDps: weaponDps,
+    spellHit,
+    baseSpellHit,
+    spellDps,
+    baseSpellDps,
+  };
+}
+
+function formatCombatNumber(value) {
+  return value === null ? "Unavailable" : Math.round(value).toLocaleString();
+}
+
+function renderCombatSummary() {
+  const estimates = calculateCombatEstimates();
+  elements.combatSummary.replaceChildren();
+  if (!estimates) {
+    const empty = document.createElement("p");
+    empty.className = "combat-empty";
+    empty.textContent = "Equip a weapon with average DPS to estimate damage.";
+    elements.combatSummary.append(empty);
+    return;
+  }
+
+  [
+    ["Attack / hit", estimates.attackHit, estimates.baseAttackHit],
+    ["Attack DPS", estimates.attackDps, estimates.baseAttackDps],
+    ["Spell / cast", estimates.spellHit, estimates.baseSpellHit],
+    ["Spell DPS", estimates.spellDps, estimates.baseSpellDps],
+  ].forEach(([label, current, baseline]) => {
+    const row = document.createElement("div");
+    row.className = "combat-metric";
+    const title = document.createElement("span");
+    title.textContent = label;
+    const amount = document.createElement("strong");
+    amount.textContent = formatCombatNumber(current);
+    const increase = document.createElement("small");
+    if (current === null || baseline === null) {
+      increase.textContent = "Attack speed unavailable";
+    } else {
+      const delta = current - baseline;
+      const percent = baseline ? (delta / baseline) * 100 : 0;
+      const change = `${delta >= 0 ? "+" : "-"}${formatCombatNumber(Math.abs(delta))}`;
+      increase.textContent = baseline
+        ? `${change} (${delta >= 0 ? "+" : "-"}${Math.abs(percent).toFixed(1)}%)`
+        : `${change} (from 0)`;
+      increase.classList.toggle("is-negative", delta < 0);
+    }
+    row.append(title, amount, increase);
+    elements.combatSummary.append(row);
+  });
+}
+
 function renderBonuses() {
   elements.bonusGroups.replaceChildren();
   Object.entries(BUILD_BONUSES).forEach(([group, bonuses]) => {
@@ -306,6 +434,7 @@ function renderGear() {
   elements.gearGrid.replaceChildren(...GEAR_SLOTS.map(createGearSlot));
   renderSkillPoints();
   renderBuildStats();
+  renderCombatSummary();
   const selected = Object.values(equipped);
   elements.buildStatus.textContent = `${selected.length} of ${GEAR_SLOTS.length} items equipped`;
   const requiredLevel = selected.reduce((highest, item) => Math.max(highest, getItemLevel(item)), 0);
