@@ -136,7 +136,10 @@ function renderSkillPoints() {
     const input = document.createElement("input");
     input.type = "number";
     input.min = "0";
-    input.max = String(getSkillPointBudget(elements.buildLevel.value));
+    input.max = String(Math.min(
+      MAX_MANUAL_SKILL_POINTS_PER_STAT,
+      getSkillPointBudget(elements.buildLevel.value),
+    ));
     input.step = "1";
     input.value = String(skillAllocations[skill.key]);
     input.setAttribute("aria-label", `Assigned ${skill.label} points`);
@@ -146,6 +149,7 @@ function renderSkillPoints() {
         .reduce((total, { key }) => total + skillAllocations[key], 0);
       const available = Math.max(0, getSkillPointBudget(elements.buildLevel.value) - otherAllocations);
       skillAllocations[skill.key] = Math.max(0, Math.min(
+        MAX_MANUAL_SKILL_POINTS_PER_STAT,
         available,
         Math.floor(Number(input.value) || 0),
       ));

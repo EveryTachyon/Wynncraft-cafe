@@ -13,6 +13,8 @@ use tokio::sync::RwLock;
 
 const MAX_LEVEL: u8 = 121;
 const MAX_SKILL_POINTS: u16 = 200;
+const MAX_MANUAL_SKILL_POINTS_PER_STAT: u16 = 100;
+const MAX_EFFECTIVE_SKILL_POINTS: i32 = 150;
 const SKILLS: [&str; 5] = ["strength", "dexterity", "intelligence", "defence", "agility"];
 const GEAR_SLOTS: [&str; 9] = [
     "helmet",
@@ -238,10 +240,7 @@ fn optimize_build_for(items: &[Value], request: BuildRequest) -> Result<Value, S
         .into_iter()
         .filter(|partial| {
             let (requirements, bonuses) = build_skill_totals(partial, &slot_candidates);
-            required_base_points(&requirements, &bonuses)
-                .iter()
-                .sum::<u16>()
-                <= points_budget
+            skill_requirements_fit(&requirements, &bonuses, points_budget)
         })
         .max_by(|a, b| a.score.total_cmp(&b.score))
         .ok_or_else(|| {
@@ -271,7 +270,7 @@ fn optimize_build_for(items: &[Value], request: BuildRequest) -> Result<Value, S
         "gearRequirements": skill_map_signed(&requirements),
         "gear": gear,
         "score": best.score,
-        "method": "beam-search; compares item stat IDs and checks all gear skill requirements against the level budget"
+        "method": "heuristic comparison using Wynncraft skill scaling and identification categories; not an exact spell or target damage simulation"
     }))
 }
 
@@ -435,13 +434,13 @@ fn make_candidate(item: Value, focus: &str) -> Candidate {
 }
 
 fn candidate_rank(candidate: &Candidate) -> f64 {
-    let requirement_cost: i32 = candidate
-        .requirements
-        .iter()
-        .map(|value| (*value).max(0))
-        .sum();
-    let gear_credit: i32 = candidate.skill_bonuses.iter().sum();
-    candidate.score - f64::from((requirement_cost - gear_credit).max(0)) * 0.25
+    let requirement_cost: u16 = required_base_points(
+        &candidate.requirements,
+        &candidate.skill_bonuses,
+    )
+    .iter()
+    .sum();
+    candidate.score - f64::from(requirement_cost) * 0.25
 }
 
 fn build_rank(partial: &PartialBuild, slots: &[Vec<Candidate>]) -> f64 {
@@ -470,6 +469,21 @@ fn required_base_points(requirements: &[i32; 5], bonuses: &[i32; 5]) -> [u16; 5]
     std::array::from_fn(|index| (requirements[index] - bonuses[index]).max(0) as u16)
 }
 
+fn skill_requirements_fit(
+    requirements: &[i32; 5],
+    bonuses: &[i32; 5],
+    budget: u16,
+) -> bool {
+    let required_points = required_base_points(requirements, bonuses);
+    requirements
+        .iter()
+        .all(|requirement| *requirement <= MAX_EFFECTIVE_SKILL_POINTS)
+        && required_points
+            .iter()
+            .all(|points| *points <= MAX_MANUAL_SKILL_POINTS_PER_STAT)
+        && required_points.iter().sum::<u16>() <= budget
+}
+
 fn skill_values(values: Option<&Value>, allow_raw: bool) -> [i32; 5] {
     std::array::from_fn(|index| {
         let Some(values) = values.and_then(Value::as_object) else {
@@ -484,7 +498,13 @@ fn skill_values(values: Option<&Value>, allow_raw: bool) -> [i32; 5] {
             }
         });
         value
-            .and_then(number_value)
+            .and_then(|value| {
+                if allow_raw {
+                    minimum_number_value(value)
+                } else {
+                    number_value(value)
+                }
+            })
             .unwrap_or(0.0)
             .round()
             .clamp(-1000.0, 1000.0) as i32
@@ -500,7 +520,16 @@ fn distribute_remaining_points(allocations: &mut [u16; 5], budget: u16, focus: &
         _ => &[0, 1, 2, 3, 4],
     };
     for index in 0..usize::from(remaining) {
-        allocations[focus_skills[index % focus_skills.len()]] += 1;
+        let preferred = (0..focus_skills.len())
+            .map(|offset| focus_skills[(index + offset) % focus_skills.len()])
+            .find(|skill| allocations[*skill] < MAX_MANUAL_SKILL_POINTS_PER_STAT);
+        let skill = preferred.or_else(|| {
+            (0..SKILLS.len())
+                .find(|skill| allocations[*skill] < MAX_MANUAL_SKILL_POINTS_PER_STAT)
+        });
+        if let Some(skill) = skill {
+            allocations[skill] += 1;
+        }
     }
 }
 
@@ -517,41 +546,119 @@ fn score_stats(values: Option<&Value>, focus: &str) -> f64 {
     values
         .iter()
         .map(|(key, value)| {
-            let key = key.to_lowercase();
             let stat = number_value(value).unwrap_or(0.0);
-            let damage_stat = [
-                "strength",
-                "dexterity",
-                "intelligence",
-                "damage",
-                "attack",
-                "spell",
-                "critical",
-                "crit",
-                "mana",
-            ]
-            .iter()
-            .any(|part| key.contains(part));
-            let defense_stat = [
-                "defence",
-                "defense",
-                "agility",
-                "health",
-                "resistance",
-                "regen",
-                "thorns",
-                "reflection",
-            ]
-            .iter()
-            .any(|part| key.contains(part));
-            match focus {
-                "damage" if damage_stat => stat,
-                "defense" if defense_stat => stat,
-                "balanced" if damage_stat || defense_stat => stat * 0.5,
-                _ => 0.0,
-            }
+            score_identification(key, stat, focus)
         })
         .sum()
+}
+
+fn score_identification(key: &str, value: f64, focus: &str) -> f64 {
+    let normalized = normalize_id_key(key);
+    if let Some(skill) = skill_index_for_key(&normalized) {
+        return score_skill_points(skill, value, focus);
+    }
+
+    let damage_stat = normalized.contains("damage")
+        && !normalized.contains("poison")
+        && !normalized.contains("thorns")
+        && !normalized.contains("reflection");
+    let defense_stat = normalized.contains("health")
+        || normalized.contains("defence")
+        || normalized.contains("defense")
+        || normalized.contains("lifesteal");
+    let damage_score = if damage_stat {
+        if normalized.starts_with("raw") {
+            value / 10.0
+        } else {
+            value
+        }
+    } else {
+        0.0
+    };
+    let defense_score = if !defense_stat {
+        0.0
+    } else if normalized.contains("health") {
+        value / 100.0
+    } else if normalized.contains("lifesteal") {
+        value / 10.0
+    } else {
+        value / 10.0
+    };
+
+    match focus {
+        "damage" => damage_score,
+        "defense" => defense_score,
+        "balanced" => (damage_score + defense_score) * 0.5,
+        _ => 0.0,
+    }
+}
+
+fn score_skill_points(skill: usize, value: f64, focus: &str) -> f64 {
+    let sign = value.signum();
+    let effect = skill_effect_percent(skill, value.abs().round() as i32) * sign;
+    let damage_score = effect;
+    let defense_score = match skill {
+        3 => expected_defence_percent(value.abs().round() as i32, 0) * sign,
+        4 => expected_defence_percent(0, value.abs().round() as i32) * sign,
+        _ => 0.0,
+    };
+    match focus {
+        "damage" => damage_score,
+        "defense" => defense_score,
+        "balanced" => (damage_score + defense_score) * 0.5,
+        _ => 0.0,
+    }
+}
+
+fn expected_defence_percent(defence: i32, agility: i32) -> f64 {
+    let defence_reduction = skill_effect_percent(3, defence) / 100.0;
+    let dodge_chance = skill_effect_percent(4, agility) / 100.0;
+    100.0 * (1.0 - ((1.0 - dodge_chance) * (1.0 - defence_reduction) + dodge_chance * 0.1))
+}
+
+fn skill_effect_percent(skill: usize, points: i32) -> f64 {
+    let points = points.clamp(0, MAX_EFFECTIVE_SKILL_POINTS) as f64;
+    match skill {
+        0..=2 => interpolate_skill_curve(points),
+        3 if points <= 100.0 => interpolate_skill_curve(points),
+        3 => 65.0 + ((points - 100.0) / 50.0) * 5.0,
+        4 => interpolate_skill_curve(points) * 76.8 / 80.8,
+        _ => 0.0,
+    }
+}
+
+fn interpolate_skill_curve(points: f64) -> f64 {
+    const CURVE: [(f64, f64); 7] = [
+        (0.0, 0.0),
+        (25.0, 23.8),
+        (50.0, 40.0),
+        (75.0, 53.0),
+        (100.0, 65.0),
+        (125.0, 74.0),
+        (150.0, 80.8),
+    ];
+    for pair in CURVE.windows(2) {
+        let (start_points, start_effect) = pair[0];
+        let (end_points, end_effect) = pair[1];
+        if points <= end_points {
+            let progress = (points - start_points) / (end_points - start_points);
+            return start_effect + progress * (end_effect - start_effect);
+        }
+    }
+    80.8
+}
+
+fn normalize_id_key(key: &str) -> String {
+    key.chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn skill_index_for_key(key: &str) -> Option<usize> {
+    SKILLS
+        .iter()
+        .position(|skill| key == *skill || key.strip_prefix("raw") == Some(*skill))
 }
 
 fn is_valid_focus(focus: &str) -> bool {
@@ -586,6 +693,18 @@ fn number_value(value: &Value) -> Option<f64> {
             let maximum = object.get("max").and_then(Value::as_f64)?;
             Some((minimum + maximum) / 2.0)
         })
+        .or_else(|| object.get("min").and_then(Value::as_f64))
+        .or_else(|| object.get("max").and_then(Value::as_f64))
+}
+
+fn minimum_number_value(value: &Value) -> Option<f64> {
+    if let Some(number) = value.as_f64() {
+        return Some(number);
+    }
+    let object = value.as_object()?;
+    object
+        .get("raw")
+        .and_then(Value::as_f64)
         .or_else(|| object.get("min").and_then(Value::as_f64))
         .or_else(|| object.get("max").and_then(Value::as_f64))
 }
@@ -776,9 +895,9 @@ mod tests {
             "health": 30,
             "agility": 5
         });
-        assert_eq!(score_stats(Some(&stats), "damage"), 30.0);
-        assert_eq!(score_stats(Some(&stats), "defense"), 35.0);
-        assert_eq!(score_stats(Some(&stats), "balanced"), 32.5);
+        assert!((score_stats(Some(&stats), "damage") - 16.0448).abs() < 0.01);
+        assert!((score_stats(Some(&stats), "defense") - 4.3723).abs() < 0.01);
+        assert!((score_stats(Some(&stats), "balanced") - 10.2086).abs() < 0.01);
     }
 
     #[test]
@@ -854,5 +973,52 @@ mod tests {
         let item = json!({ "restrictions": ["Quest", "Soulbound"] });
         assert!(is_quest_item(&item));
         assert!(!is_tradeable(&item));
+    }
+
+    #[test]
+    fn skill_effects_follow_documented_scaling_values() {
+        assert_eq!(skill_effect_percent(0, 25), 23.8);
+        assert_eq!(skill_effect_percent(0, 100), 65.0);
+        assert_eq!(skill_effect_percent(0, 150), 80.8);
+        assert_eq!(skill_effect_percent(3, 150), 70.0);
+        assert!((skill_effect_percent(4, 150) - 76.8).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn gear_requirements_respect_manual_and_effective_skill_caps() {
+        assert!(!skill_requirements_fit(&[101, 0, 0, 0, 0], &[0; 5], 200));
+        assert!(!skill_requirements_fit(&[151, 0, 0, 0, 0], &[60, 0, 0, 0, 0], 200));
+        assert!(skill_requirements_fit(&[120, 0, 0, 0, 0], &[20, 0, 0, 0, 0], 100));
+    }
+
+    #[test]
+    fn skill_bonus_only_offsets_the_matching_requirement() {
+        let candidate = Candidate {
+            item: json!({}),
+            score: 0.0,
+            requirements: [0, 20, 0, 0, 0],
+            skill_bonuses: [20, 0, 0, 0, 0],
+        };
+        assert_eq!(candidate_rank(&candidate), -5.0);
+    }
+
+    #[test]
+    fn remaining_allocations_never_exceed_one_hundred_per_skill() {
+        let mut allocations = [0; 5];
+        distribute_remaining_points(&mut allocations, 200, "damage");
+        assert_eq!(allocations.iter().sum::<u16>(), 200);
+        assert!(allocations
+            .iter()
+            .all(|points| *points <= MAX_MANUAL_SKILL_POINTS_PER_STAT));
+    }
+
+    #[test]
+    fn identification_scoring_respects_damage_and_defence_categories() {
+        assert_eq!(score_identification("attackSpeed", 3.0, "damage"), 0.0);
+        assert_eq!(score_identification("spellCostRaw1", 2.0, "damage"), 0.0);
+        assert_eq!(score_identification("thorns", 100.0, "defense"), 0.0);
+        assert_eq!(score_identification("reflection", 100.0, "defense"), 0.0);
+        assert_eq!(score_identification("rawSpellDamage", 100.0, "damage"), 10.0);
+        assert_eq!(score_identification("strength", 25.0, "damage"), 23.8);
     }
 }

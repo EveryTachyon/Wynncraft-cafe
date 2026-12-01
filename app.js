@@ -211,7 +211,11 @@ function initializeApplication() {
     clampLevelInput(elements.buildLevel);
     let remainingPoints = getSkillPointBudget(elements.buildLevel.value);
     SKILLS.forEach(({ key }) => {
-      skillAllocations[key] = Math.min(skillAllocations[key], remainingPoints);
+      skillAllocations[key] = Math.min(
+        skillAllocations[key],
+        MAX_MANUAL_SKILL_POINTS_PER_STAT,
+        remainingPoints,
+      );
       remainingPoints -= skillAllocations[key];
     });
     renderGear();

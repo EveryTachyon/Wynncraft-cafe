@@ -2,6 +2,7 @@ const API_URL = "/api/items";
 const PAGE_SIZE = 30;
 const MAX_CHARACTER_LEVEL = 121;
 const MAX_SKILL_POINTS = 200;
+const MAX_MANUAL_SKILL_POINTS_PER_STAT = 100;
 const CATEGORY_LABELS = {
   weapon: "Weapons",
   armour: "Armours",
