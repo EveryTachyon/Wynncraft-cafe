@@ -467,6 +467,7 @@ fn create_build_result(
         skill_points_for_level(level),
         &bonuses,
         weights,
+        damage_element,
     );
     let mut gear = Map::new();
     for (slot_index, candidate_index) in build.selected.iter().enumerate() {

@@ -1,0 +1,48 @@
+{
+  "generatedAt": "2026-12-02T13:52:00Z",
+  "generatedOnPlatform": "win32",
+  "projectType": "server",
+  "setup": [],
+  "assertions": [
+    {
+      "name": "frontend-syntax",
+      "kind": "process",
+      "command": "node",
+      "args": [
+        "--check",
+        "build.js"
+      ],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 30
+    },
+    {
+      "name": "tests-pass",
+      "kind": "process",
+      "command": "node",
+      "args": [
+        "--test",
+        "tests/calculator.test.js"
+      ],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 60
+    },
+    {
+      "name": "homepage-serves",
+      "kind": "http-probe",
+      "startCommand": "node",
+      "startArgs": [
+        "serve.js"
+      ],
+      "env": {
+        "PORT": "4175",
+        "HOST": "127.0.0.1"
+      },
+      "url": "http://127.0.0.1:4175/",
+      "verificationMethod": "http-status",
+      "expected": "200",
+      "timeoutSeconds": 30
+    }
+  ]
+}

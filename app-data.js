@@ -113,6 +113,7 @@ const elements = {
   spellElement: document.querySelector("#spell-element"),
   weaponDamageBreakdown: document.querySelector("#weapon-damage-breakdown"),
   combatSummary: document.querySelector("#combat-summary"),
+  combatBuffs: document.querySelector("#combat-buffs"),
   buildClass: document.querySelector("#build-class"),
   buildFocus: document.querySelector("#build-focus"),
   customFocusControls: document.querySelector("#custom-focus-controls"),

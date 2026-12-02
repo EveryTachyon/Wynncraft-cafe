@@ -285,6 +285,56 @@ function getCombinedDamageId(match) {
   }, 0);
 }
 
+function getGearDamageBuffs() {
+  const totals = new Map();
+  Object.values(equipped).forEach((item) => {
+    Object.entries(item.identifications || {}).forEach(([key, value]) => {
+      const normalized = key.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!normalized.includes("damage") && normalized !== "attackspeed") return;
+      const parts = getNumericStatComponents(value);
+      if (!parts) return;
+      const total = totals.get(key) || { key, min: 0, max: 0 };
+      total.min += parts.min;
+      total.max += parts.max;
+      totals.set(key, total);
+    });
+  });
+
+  const buffs = [...totals.values()].map((stat) => ({
+    key: stat.key,
+    min: stat.min,
+    max: stat.max,
+  }));
+  const skillByElement = {
+    earth: "strength",
+    thunder: "dexterity",
+    water: "intelligence",
+    fire: "defence",
+    air: "agility",
+  };
+  const relevantSkills = new Set(["strength"]);
+  const weapon = equipped.weapon;
+  const weaponElements = weapon
+    ? getWeaponBaseDamageComponents(weapon).map(([element]) => element)
+    : [elements.spellElement.value];
+  weaponElements.forEach((element) => {
+    if (skillByElement[element]) relevantSkills.add(skillByElement[element]);
+  });
+  const gearSkills = getGearSkillBonuses();
+  relevantSkills.forEach((key) => {
+    const points = gearSkills[key];
+    if (!points) return;
+    const allocated = skillAllocations[key];
+    const damageIncrease = getSkillDamagePercent(allocated + points) - getSkillDamagePercent(allocated);
+    buffs.push({
+      key: `skill:${key}`,
+      points,
+      damageIncrease,
+    });
+  });
+  return buffs.sort((a, b) => a.key.localeCompare(b.key));
+}
+
 function getSkillDamagePercent(points) {
   const curve = [
     [0, 0], [25, 23.8], [50, 40], [75, 53], [100, 65], [125, 74], [150, 80.8],
@@ -316,7 +366,13 @@ function getWeaponBaseDamageComponents(weapon) {
   const damage = weapon.damage || weapon.damages || weapon.base?.damage || weapon.base?.damages || weapon.baseDamage;
   const elementKeys = ["neutral", "earth", "thunder", "water", "fire", "air"];
   return elementKeys.map((element) => {
-    const parts = getNumericStatComponents(damage?.[element]);
+    const elementKey = element === "neutral"
+      ? "baseDamage"
+      : `base${element[0].toLocaleUpperCase()}${element.slice(1)}Damage`;
+    const component = damage?.[element]
+      ?? weapon.base?.[elementKey]
+      ?? (element === "neutral" ? weapon.baseDamage : undefined);
+    const parts = getNumericStatComponents(component);
     const amount = parts ? (parts.min + parts.max) / 2 : 0;
     return [element, Math.max(0, amount)];
   }).filter(([, amount]) => amount > 0);
@@ -371,20 +427,21 @@ function getElementSkillDamage(element) {
 }
 
 function getDamageIdModifiers(kind, element) {
-  const elementCapitalized = element === "neutral" ? "" : `${element[0].toLocaleUpperCase()}${element.slice(1)}`;
   const generalPercent = getCombinedDamageId((key) => ["damage", "damagebonus", "alldamage"].includes(key));
   const kindPercent = getCombinedDamageId((key) => key === kind);
-  const elementPercent = elementCapitalized
-    ? getCombinedDamageId((key) => key === `${element}damage` || key === `${element}${kind}`)
-    : 0;
-  const elementalPercent = elementCapitalized
+  const elementPercent = getCombinedDamageId((key) => key === `${element}damage` || key === `${element}${kind}`);
+  const elementalPercent = element !== "neutral"
     ? getCombinedDamageId((key) => key === "elementaldamage" || key === `elemental${kind}`)
     : 0;
-  const generalRaw = getCombinedDamageId((key) => key === `raw${kind}`);
-  const typedRaw = elementCapitalized
+  const generalRaw = getCombinedDamageId((key) => (
+    key === `raw${kind}` || key === "rawdamage" || key === "rawdamages"
+  ));
+  const typedRaw = element !== "neutral"
     ? getCombinedDamageId((key) => key === `raw${element}${kind}` || key === `raw${element}damage`)
-    : getCombinedDamageId((key) => key === `rawneutral${kind}`);
-  const elementalRaw = elementCapitalized
+    : getCombinedDamageId((key) => (
+      key === `rawneutral${kind}` || key === "rawneutraldamage"
+    ));
+  const elementalRaw = element !== "neutral"
     ? getCombinedDamageId((key) => key === `rawelemental${kind}` || key === "rawelementaldamage")
     : 0;
   const strengthBonus = getSkillDamagePercent(
@@ -430,7 +487,9 @@ function calculateCombatEstimates() {
     : getWeaponBaseSplits(weapon, baseAttackHit).reduce((total, [element, hit]) => {
       const modifiers = getDamageIdModifiers("mainattackdamage", element);
       return total + hit * modifiers.multiplier + modifiers.raw;
-    }, getCombinedDamageId((key) => key === "rawmainattackdamage"));
+    }, getCombinedDamageId((key) => (
+      key === "rawmainattackdamage" || key === "rawdamage" || key === "rawdamages"
+    )));
   const baseSpellHit = weaponDps * spellMultiplier;
   const spellModifiers = getDamageIdModifiers("spelldamage", elements.spellElement.value);
   const spellHit = Math.max(0, baseSpellHit * spellModifiers.multiplier + spellModifiers.raw + spellModifiers.generalRaw);
@@ -461,7 +520,30 @@ function formatCombatNumber(value) {
 function renderCombatSummary() {
   const estimates = calculateCombatEstimates();
   elements.combatSummary.replaceChildren();
+  elements.combatBuffs.replaceChildren();
   renderWeaponDamageBreakdown(equipped.weapon);
+  const buffs = getGearDamageBuffs();
+  if (buffs.length) {
+    buffs.forEach((buff) => {
+      const label = document.createElement("dt");
+      const value = document.createElement("dd");
+      if (buff.key.startsWith("skill:")) {
+        const skill = buff.key.slice("skill:".length);
+        label.textContent = `${formatStatLabel(skill)} skill points`;
+        value.textContent =
+          `${formatStatValue(skill, buff.points)} · ${formatStatValue("damage", buff.damageIncrease)} damage`;
+      } else {
+        label.textContent = formatStatLabel(buff.key);
+        value.textContent = formatStatValue(buff.key, { min: buff.min, max: buff.max });
+      }
+      elements.combatBuffs.append(label, value);
+    });
+  } else {
+    const empty = document.createElement("p");
+    empty.className = "combat-empty";
+    empty.textContent = "Equip gear with damage bonuses or relevant skill points to see its buffs here.";
+    elements.combatBuffs.append(empty);
+  }
   if (!estimates) {
     const empty = document.createElement("p");
     empty.className = "combat-empty";

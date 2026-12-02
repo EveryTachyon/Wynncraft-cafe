@@ -227,10 +227,10 @@
             <section class="combat-panel" aria-labelledby="combat-title">
               <div class="combat-panel-heading">
                 <h3 id="combat-title">Damage estimate</h3>
-                <span>equipped weapon</span>
+                <span>equipped weapon + gear</span>
               </div>
               <div class="combat-controls">
-                <label for="spell-multiplier">Spell multiplier (%)
+                <label for="spell-multiplier">Spell coefficient (%)
                   <input id="spell-multiplier" type="number" min="0" max="10000" step="1" value="100">
                 </label>
                 <label for="spell-casts-per-second">Casts / second
@@ -249,7 +249,11 @@
               </div>
               <section class="weapon-damage-breakdown" id="weapon-damage-breakdown" aria-label="Equipped weapon damage by element"></section>
               <div class="combat-summary" id="combat-summary" aria-live="polite"></div>
-              <p class="combat-note">Pin a weapon in Items to use it here. Weapon damage is divided into Neutral and elemental portions; Strength boosts all damage, and the matching elemental skill boosts its element. The spell estimate uses the selected spell element and assumes a single conversion. Class-specific spell conversions, critical hits, powders, buffs, and enemy defense are not simulated. See the Wynncraft Wiki on <a href="https://wynncraft.wiki.gg/wiki/Weapons" target="_blank" rel="noreferrer">weapons</a>, <a href="https://wynncraft.wiki.gg/wiki/Elements" target="_blank" rel="noreferrer">elements</a>, and <a href="https://wynncraft.wiki.gg/wiki/Skill_Points" target="_blank" rel="noreferrer">skill points</a>.</p>
+              <section class="combat-buffs" aria-labelledby="combat-buffs-title">
+                <h4 id="combat-buffs-title">Damage buffs from equipped gear</h4>
+                <dl id="combat-buffs"></dl>
+              </section>
+              <p class="combat-note">Pin a weapon in Items to see estimated damage per hit and DPS. Gear damage stats and relevant skill points are included. Set the spell coefficient, casts per second, and element to match the ability you want to estimate; class-specific spell conversions, critical hits, powder effects, and enemy defense are not simulated. Optional bonuses selected below the build are applied when they have a known damage percentage. See the Wynncraft Wiki on <a href="https://wynncraft.wiki.gg/wiki/Weapons" target="_blank" rel="noreferrer">weapons</a>, <a href="https://wynncraft.wiki.gg/wiki/Elements" target="_blank" rel="noreferrer">elements</a>, and <a href="https://wynncraft.wiki.gg/wiki/Skill_Points" target="_blank" rel="noreferrer">skill points</a>.</p>
             </section>
             <details class="build-stat-summary" id="build-stat-summary">
               <summary>

@@ -1,0 +1,100 @@
+{
+  "planHash": "2b592ab4d3813a55e4b8b6c2234efccdf687355d697b4c80a63b7af7173a1ff2",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-02T14:08:20.0295048Z",
+  "retryCount": 0,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "frontend-syntax",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "",
+        "durationMs": 104
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "TAP version 13\r\n# Subtest: reads API weapon base stats and preserves elemental damage proportions\r\nok 1 - reads API weapon base stats and preserves elemental damage proportions\r\n  ---\r\n  duration_ms: 4.842\r\n  type: \u0027test\u0027\r\n  ...\r\n# Subtest: applies neutral damage percentage and raw identifications\r\nok 2 - applies neutral damage percentage and raw identifications\r\n  ---\r\n  duration_ms: 4.431\r\n  type: \u0027test\u0027\r\n  ...\r\n# Subtest: adds general raw damage once to mixed-element attacks and spells\r\nok 3 - adds general raw damage once to mixed-element attacks and spells\r\n  ---\r\n  duration_ms: 3.396\r\n  type: \u0027test\u0027\r\n  ...\r\n1..3\r\n# tests 3\r\n# suites 0\r\n# pass 3\r\n# fail 0\r\n# cancelled 0\r\n# skipped 0\r\n# todo 0\r\n# duration_ms 105.9954\r\n",
+        "durationMs": 296,
+        "testResults": {
+          "testFramework": "unknown",
+          "runnerDetectedFrom": "none",
+          "testsTotal": 0,
+          "testsPassed": 0,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": true
+        }
+      },
+      {
+        "name": "homepage-serves",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n\u003C!doctype html\u003E\r\n\u003Chtml lang=\u0022en\u0022\u003E\r\n  \u003Chead\u003E\r\n    \u003Cmeta charset=\u0022utf-8\u0022\u003E\r\n    \u003Cmeta name=\u0022viewport\u0022 content=\u0022width=device-width, initial-scale=1\u0022\u003E\r\n    \u003Cmeta name=\u0022theme-color\u0022 content=\u0022#10120f\u0022\u003E\r\n    \u003Cmeta name=\u0022description\u0022 content=\u0022Browse Wynncraft items, build characters, and explore crafting recipes.\u0022\u003E\r\n    \u003Ctitle\u003EWynncraft Atlas \u2014 Items \u0026amp; Crafting\u003C/title\u003E\r\n    \u003Clink rel=\u0022preconnect\u0022 href=\u0022https://fonts.googleapis.com\u0022\u003E\r\n    \u003Clink rel=\u0022preconnect\u0022 href=\u0022https://fonts.gstatic.com\u0022 crossorigin\u003E\r\n    \u003Clink href=\u0022https://fonts.googleapis.com/css2?family=DM\u002BMono:wght@400;500\u0026family=DM\u002BSans:wght@400;500;600;700\u0026family=Space\u002BGrotesk:wght@400;500;600;700\u0026display=swap\u0022 rel=\u0022stylesheet\u0022\u003E\r\n    \u003Clink rel=\u0022stylesheet\u0022 href=\u0022styles.css\u0022\u003E\r\n    \u003Cscript src=\u0022app.js\u0022 defer\u003E\u003C/script\u003E\r\n  \u003C/head\u003E\r\n  \u003Cbody\u003E\r\n    \u003Cdiv class=\u0022page-shell\u0022\u003E\r\n      \u003Cheader class=\u0022topbar\u0022\u003E\r\n        \u003Ca class=\u0022brand\u0022 href=\u0022#\u0022 aria-label=\u0022Wynncraft Atlas home\u0022\u003E\r\n          \u003Cspan class=\u0022brand-mark\u0022 aria-hidden=\u0022true\u0022\u003EW\u003C/span\u003E\r\n          \u003Cspan\u003EWYNNCRAFT \u003Cspan class=\u0022brand-light\u0022\u003EATLAS\u003C/span\u003E\u003C/span\u003E\r\n        \u003C/a\u003E\r\n        \u003Cnav class=\u0022primary-nav\u0022 aria-label=\u0022Main navigation\u0022\u003E\r\n          \u003Cbutton class=\u0022primary-nav-button is-active\u0022 id=\u0022nav-items\u0022 type=\u0022button\u0022 data-view-target=\u0022item-browser\u0022 aria-current=\u0022page\u0022\u003EItems\u003C/button\u003E\r\n          \u003Cbutton class=\u0022primary-nav-button\u0022 id=\u0022nav-build\u0022 type=\u0022button\u0022 data-view-target=\u0022character-build\u0022\u003ECharacter Build\u003C/button\u003E\r\n          \u003Cbutton class=\u0022primary-nav-button\u0022 id=\u0022nav-craft\u0022 type=\u0022button\u0022 data-view-target=\u0022craft-recipes\u0022\u003ECraft\u003C/button\u003E\r\n          \u003Cbutton class=\u0022primary-nav-button\u0022 id=\u0022nav-item-craft\u0022 type=\u0022button\u0022 data-view-target=\u0022item-craft\u0022\u003EItem Craft\u003C/button\u003E\r\n        \u003C/nav\u003E\r\n        \u003Cdiv class=\u0022topbar-right\u0022\u003E\r\n          \u003Cspan class=\u0022api-badge\u0022\u003E\u003Cspan class=\u0022status-dot\u0022\u003E\u003C/span\u003E\u003Cspan id=\u0022connection-label\u0022\u003EConnecting\u003C/span\u003E\u003C/span\u003E\r\n        \u003C/div\u003E\r\n      \u003C/header\u003E\r\n\r\n      \u003Cmain\u003E\r\n        \u003Csection class=\u0022app-view database-section\u0022 id=\u0022item-browser\u0022 aria-labelledby=\u0022nav-items\u0022\u003E\r\n          \u003Cdiv class=\u0022section-heading\u0022\u003E\r\n            \u003Ch1\u003EItems\u003C/h1\u003E\r\n            \u003Cp class=\u0022item-count\u0022 id=\u0022total-count\u0022\u003ELoading...\u003C/p\u003E\r\n          \u003C/div\u003E\r\n\r\n          \u003Cdiv class=\u0022browser-toolbar\u0022\u003E\r\n            \u003Clabel class=\u0022search-wrap\u0022 for=\u0022search-input\u0022\u003E\r\n              \u003Cspan class=\u0022search-icon\u0022 aria-hidden=\u0022true\u0022\u003E\u003C/span\u003E\r\n              \u003Cinput id=\u0022search-input\u0022 type=\u0022search\u0022 placeholder=\u0022Search items...\u0022 autocomplete=\u0022off\u0022 disabled\u003E\r\n            \u003C/label\u003E\r\n            \u003Cselect id=\u0022sort-filter\u0022 class=\u0022sort-filter\u0022 disabled aria-label=\u0022Sort items\u0022\u003E\r\n              \u003Coption value=\u0022name\u0022\u003EName: A to Z\u003C/option\u003E\r\n              \u003Coption value=\u0022level-desc\u0022\u003ELevel: highest first\u003C/option\u003E\r\n              \u003Coption value=\u0022level-asc\u0022\u003ELevel: lowest first\u003C/option\u003E\r\n            \u003C/select\u003E\r\n            \u003Cbutton class=\u0022reset-button\u0022 id=\u0022reset-filters\u0022 type=\u0022button\u0022 disabled\u003ERESET\u003C/button\u003E\r\n          \u003C/div\u003E\r\n\r\n          \u003Cdiv class=\u0022filter-panel\u0022 id=\u0022filters\u0022\u003E\r\n            \u003Csection class=\u0022filter-group\u0022 aria-labelledby=\u0022type-label\u0022\u003E\r\n              \u003Ch2 id=\u0022type-label\u0022\u003EType\u003C/h2\u003E\r\n              \u003Cdiv class=\u0022filter-options type-options\u0022 id=\u0022category-filters\u0022 role=\u0022group\u0022 aria-label=\u0022Item type filters\u0022\u003E\u003C/div\u003E\r\n            \u003C/section\u003E\r\n            \u003Cdetails class=\u0022advanced-filters\u0022\u003E\r\n              \u003Csummary\u003EAdvanced filters\u003C/summary\u003E\r\n              \u003Cdiv class=\u0022filter-group\u0022 id=\u0022subtype-group\u0022 hidden\u003E\r\n                \u003Ch2 id=\u0022subtype-label\u0022\u003EItem subtype\u003C/h2\u003E\r\n                \u003Cdiv class=\u0022filter-options\u0022 id=\u0022subtype-filters\u0022 role=\u0022group\u0022 aria-labelledby=\u0022subtype-label\u0022\u003E\u003C/div\u003E\r\n              \u003C/div\u003E\r\n              \u003Cdiv class=\u0022filter-group\u0022\u003E\r\n                \u003Ch2\u003ERarity\u003C/h2\u003E\r\n                \u003Cdiv class=\u0022filter-options rarity-options\u0022 id=\u0022rarity-filters\u0022 role=\u0022group\u0022 aria-label=\u0022Rarity filters\u0022\u003E\u003C/div\u003E\r\n              \u003C/div\u003E\r\n              \u003Cdiv class=\u0022filter-group level-group\u0022\u003E\r\n                \u003Ch2\u003ELevel range\u003C/h2\u003E\r\n                \u003Clabel class=\u0022level-input\u0022\u003EFrom \u003Cinput id=\u0022min-level\u0022 type=\u0022number\u0022 min=\u00220\u0022 max=\u0022121\u0022 placeholder=\u00220\u0022 disabled\u003E\u003C/label\u003E\r\n                \u003Cspan class=\u0022level-separ\n\u2026[truncated]",
+        "durationMs": 555
+      }
+    ],
+    "executions": [
+      {
+        "source": "frontend-syntax",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "args": [
+          "--check",
+          "build.js"
+        ],
+        "cwd": "C:\\Users\\rimworld2.1\\Documents\\GitHub\\Wynncraft build set up",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "args": [
+          "--test",
+          "tests/calculator.test.js"
+        ],
+        "cwd": "C:\\Users\\rimworld2.1\\Documents\\GitHub\\Wynncraft build set up",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "homepage-serves",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\node.EXE",
+        "args": [
+          "serve.js"
+        ],
+        "cwd": "C:\\Users\\rimworld2.1\\Documents\\GitHub\\Wynncraft build set up",
+        "env": {
+          "PORT": "4175",
+          "HOST": "127.0.0.1"
+        },
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}
