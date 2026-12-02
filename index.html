@@ -227,7 +227,7 @@
             <section class="combat-panel" aria-labelledby="combat-title">
               <div class="combat-panel-heading">
                 <h3 id="combat-title">Damage estimate</h3>
-                <span>vs. weapon only</span>
+                <span>equipped weapon</span>
               </div>
               <div class="combat-controls">
                 <label for="spell-multiplier">Spell multiplier (%)
@@ -247,8 +247,9 @@
                   </select>
                 </label>
               </div>
+              <section class="weapon-damage-breakdown" id="weapon-damage-breakdown" aria-label="Equipped weapon damage by element"></section>
               <div class="combat-summary" id="combat-summary" aria-live="polite"></div>
-              <p class="combat-note">Estimate applies selected spell element, matching damage IDs, and Strength. Weapon elemental splits are used when present in the API data. Class-specific spell effects, critical hits, powders, buffs, and enemy defense are not simulated.</p>
+              <p class="combat-note">Pin a weapon in Items to use it here. Weapon damage is divided into Neutral and elemental portions; Strength boosts all damage, and the matching elemental skill boosts its element. The spell estimate uses the selected spell element and assumes a single conversion. Class-specific spell conversions, critical hits, powders, buffs, and enemy defense are not simulated. See the Wynncraft Wiki on <a href="https://wynncraft.wiki.gg/wiki/Weapons" target="_blank" rel="noreferrer">weapons</a>, <a href="https://wynncraft.wiki.gg/wiki/Elements" target="_blank" rel="noreferrer">elements</a>, and <a href="https://wynncraft.wiki.gg/wiki/Skill_Points" target="_blank" rel="noreferrer">skill points</a>.</p>
             </section>
             <details class="build-stat-summary" id="build-stat-summary">
               <summary>

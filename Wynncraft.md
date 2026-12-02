@@ -131,6 +131,12 @@ This is theoretical average damage per second before considering misses, enemy d
 
 Important: Wynncraft's weapon base DPS and its individual main-attack hit damage are different concepts. Spell calculations commonly use base DPS, while main attacks use weapon damage and attack multipliers.
 
+Weapon damage may be split between Neutral and one or more elemental types. The average damage for each type is the midpoint of its minimum and maximum values. Neutral damage has no elemental type, while elemental portions are affected by the corresponding elemental bonuses and defences. Strength boosts all damage, so it also affects Neutral damage; the matching skill point adds its bonus to its own elemental portion. A weapon can contain both Neutral and elemental damage; do not treat all of its damage as one element.
+
+The calculator shows the equipped weapon's base damage split and uses those proportions when estimating main-attack damage. Pin a different weapon from the Items view to update the estimate. The spell estimate is intentionally simpler: its selected element is an assumed conversion, since class-specific spell conversions are not modeled.
+
+Sources: [Wynncraft Wiki — Weapons](https://wynncraft.wiki.gg/wiki/Weapons), [Wynncraft Wiki — Elements](https://wynncraft.wiki.gg/wiki/Elements), and [Wynncraft Wiki — Skill Points](https://wynncraft.wiki.gg/wiki/Skill_Points).
+
 3. How spell damage is calculated
 This is particularly important for Archer, because Arrow Storm, Bomb Arrow, Escape and other abilities have different spell multipliers.
 

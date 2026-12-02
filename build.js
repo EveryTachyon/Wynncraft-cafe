@@ -312,19 +312,49 @@ function getWeaponAttacksPerSecond(weapon, tierShift = 0) {
   return tiers[Math.max(0, Math.min(tiers.length - 1, index + tierShift))][1];
 }
 
-function getWeaponBaseSplits(weapon, baseHit) {
+function getWeaponBaseDamageComponents(weapon) {
   const damage = weapon.damage || weapon.damages || weapon.base?.damage || weapon.base?.damages || weapon.baseDamage;
   const elementKeys = ["neutral", "earth", "thunder", "water", "fire", "air"];
-  const splits = elementKeys.map((element) => {
+  return elementKeys.map((element) => {
     const parts = getNumericStatComponents(damage?.[element]);
     const amount = parts ? (parts.min + parts.max) / 2 : 0;
     return [element, Math.max(0, amount)];
-  });
-  const total = splits.reduce((sum, [, amount]) => sum + amount, 0);
+  }).filter(([, amount]) => amount > 0);
+}
+
+function getWeaponBaseSplits(weapon, baseHit) {
+  const components = getWeaponBaseDamageComponents(weapon);
+  const total = components.reduce((sum, [, amount]) => sum + amount, 0);
   if (!total) return [["neutral", baseHit]];
-  return splits
-    .filter(([, amount]) => amount > 0)
-    .map(([element, amount]) => [element, baseHit * amount / total]);
+  return components.map(([element, amount]) => [element, baseHit * amount / total]);
+}
+
+function renderWeaponDamageBreakdown(weapon) {
+  elements.weaponDamageBreakdown.replaceChildren();
+  if (!weapon) return;
+
+  const heading = document.createElement("h4");
+  heading.textContent = `${getItemName(weapon)} · base damage per hit`;
+  elements.weaponDamageBreakdown.append(heading);
+
+  const components = getWeaponBaseDamageComponents(weapon);
+  const total = components.reduce((sum, [, amount]) => sum + amount, 0);
+  if (!total) {
+    const note = document.createElement("p");
+    note.textContent = "Damage split is missing from item data; the estimate treats the weapon damage as Neutral.";
+    elements.weaponDamageBreakdown.append(note);
+    return;
+  }
+
+  const list = document.createElement("dl");
+  components.forEach(([element, amount]) => {
+    const label = document.createElement("dt");
+    label.textContent = element === "neutral" ? "Neutral" : `${element[0].toLocaleUpperCase()}${element.slice(1)}`;
+    const value = document.createElement("dd");
+    value.textContent = `${Math.round(amount).toLocaleString()} · ${(amount / total * 100).toFixed(1)}%`;
+    list.append(label, value);
+  });
+  elements.weaponDamageBreakdown.append(list);
 }
 
 function getElementSkillDamage(element) {
@@ -357,7 +387,10 @@ function getDamageIdModifiers(kind, element) {
   const elementalRaw = elementCapitalized
     ? getCombinedDamageId((key) => key === `rawelemental${kind}` || key === "rawelementaldamage")
     : 0;
-  const skillBonus = getElementSkillDamage(element);
+  const strengthBonus = getSkillDamagePercent(
+    skillAllocations.strength + getGearSkillBonuses().strength,
+  );
+  const skillBonus = strengthBonus + getElementSkillDamage(element);
   return {
     multiplier: Math.max(0, 1 + (
       generalPercent + kindPercent + elementPercent + elementalPercent + skillBonus
@@ -428,6 +461,7 @@ function formatCombatNumber(value) {
 function renderCombatSummary() {
   const estimates = calculateCombatEstimates();
   elements.combatSummary.replaceChildren();
+  renderWeaponDamageBreakdown(equipped.weapon);
   if (!estimates) {
     const empty = document.createElement("p");
     empty.className = "combat-empty";

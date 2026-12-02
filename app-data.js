@@ -111,6 +111,7 @@ const elements = {
   spellMultiplier: document.querySelector("#spell-multiplier"),
   spellCastsPerSecond: document.querySelector("#spell-casts-per-second"),
   spellElement: document.querySelector("#spell-element"),
+  weaponDamageBreakdown: document.querySelector("#weapon-damage-breakdown"),
   combatSummary: document.querySelector("#combat-summary"),
   buildClass: document.querySelector("#build-class"),
   buildFocus: document.querySelector("#build-focus"),

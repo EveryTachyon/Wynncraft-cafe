@@ -906,6 +906,13 @@ button, select { cursor: pointer; }
 .combat-controls input { width: 100%; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid #353a31; border-radius: 2px; background: #20231e; color: var(--text); font: 10px var(--mono); }
 .combat-controls select { width: 100%; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid #353a31; border-radius: 2px; background: #20231e; color: var(--text); font: 10px var(--mono); }
 .combat-controls input:focus { border-color: var(--accent-dark); outline: 0; }
+.weapon-damage-breakdown { margin: 0 0 8px; padding: 7px; border: 1px solid #30352d; background: #1b1e19; }
+.weapon-damage-breakdown:empty { display: none; }
+.weapon-damage-breakdown h4 { margin: 0 0 5px; color: #aeb4a5; font: 9px var(--mono); }
+.weapon-damage-breakdown dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; margin: 0; }
+.weapon-damage-breakdown dt { color: #858b7e; font: 8px var(--mono); }
+.weapon-damage-breakdown dd { margin: 0; color: #dce0d4; font: 8px var(--mono); text-align: right; }
+.weapon-damage-breakdown p { margin: 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
 .combat-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .combat-metric { min-width: 0; padding: 7px; border: 1px solid #30352d; background: #1b1e19; }
 .combat-metric > span { color: #aeb4a5; font: 9px var(--mono); }
