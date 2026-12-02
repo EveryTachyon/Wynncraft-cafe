@@ -164,11 +164,25 @@
               <label class="craft-field" for="build-focus">
                 <span>Build focus</span>
                 <select id="build-focus">
-                  <option value="damage">Damage</option>
+                  <option value="spell">Max spell damage</option>
+                  <option value="attack">Max auto-attack DPS</option>
+                  <option value="damage">Max overall damage</option>
                   <option value="defense">Defense</option>
                   <option value="balanced" selected>Balanced</option>
+                  <option value="custom">Custom weights</option>
                 </select>
               </label>
+              <div class="custom-focus-controls" id="custom-focus-controls" hidden>
+                <label for="focus-spell-weight">Spell damage weight (%)
+                  <input id="focus-spell-weight" type="number" min="0" max="100" step="5" value="50">
+                </label>
+                <label for="focus-attack-weight">Auto-attack weight (%)
+                  <input id="focus-attack-weight" type="number" min="0" max="100" step="5" value="50">
+                </label>
+                <label for="focus-defense-weight">Defense weight (%)
+                  <input id="focus-defense-weight" type="number" min="0" max="100" step="5" value="0">
+                </label>
+              </div>
               <label class="optimizer-check">
                 <input id="include-quest-items" type="checkbox" checked>
                 Include quest items
@@ -179,7 +193,25 @@
               </label>
               <button class="load-more-button" id="optimize-build" type="button" disabled>FIND BEST BUILD</button>
             </div>
-            <p class="optimizer-status" id="build-optimizer-status" role="status">Waiting for item data.</p>
+            <div class="optimizer-status-row">
+              <p class="optimizer-status" id="build-optimizer-status" role="status">Waiting for item data.</p>
+              <button class="optimizer-retry" id="optimizer-retry" type="button" hidden>RETRY CONNECTION</button>
+            </div>
+            <section class="build-search-progress" id="build-search-progress" aria-label="Build search progress" hidden>
+              <div class="build-progress-heading">
+                <progress id="build-progress-bar" max="100" value="0" aria-label="Search completion"></progress>
+                <strong id="build-progress-percent">0%</strong>
+              </div>
+              <p id="build-progress-time">Preparing search...</p>
+              <div class="provisional-build" id="provisional-build" hidden>
+                <div class="provisional-build-heading">
+                  <h3>Best build found so far</h3>
+                  <button id="use-provisional-build" type="button">USE THIS BUILD</button>
+                </div>
+                <p id="provisional-build-score"></p>
+                <dl id="provisional-build-gear"></dl>
+              </div>
+            </section>
           </section>
           <aside class="build-panel" aria-labelledby="build-title">
             <div class="build-heading">
@@ -204,9 +236,19 @@
                 <label for="spell-casts-per-second">Casts / second
                   <input id="spell-casts-per-second" type="number" min="0" max="20" step="0.1" value="1">
                 </label>
+                <label for="spell-element">Spell element
+                  <select id="spell-element">
+                    <option value="neutral">Neutral / general</option>
+                    <option value="earth">Earth</option>
+                    <option value="thunder">Thunder</option>
+                    <option value="water">Water</option>
+                    <option value="fire">Fire</option>
+                    <option value="air">Air</option>
+                  </select>
+                </label>
               </div>
               <div class="combat-summary" id="combat-summary" aria-live="polite"></div>
-              <p class="combat-note">Estimate uses average weapon DPS, general damage IDs, and Strength. Spell multiplier and cast rate are user inputs; class-specific spell effects, elemental splits, critical hits, powders, buffs, and enemy defense are not simulated.</p>
+              <p class="combat-note">Estimate applies selected spell element, matching damage IDs, and Strength. Weapon elemental splits are used when present in the API data. Class-specific spell effects, critical hits, powders, buffs, and enemy defense are not simulated.</p>
             </section>
             <details class="build-stat-summary" id="build-stat-summary">
               <summary>

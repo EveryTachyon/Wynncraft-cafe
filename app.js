@@ -69,6 +69,7 @@ async function syncOptimizerData(kind, records) {
   updateOptimizerAvailability();
   if (kind === "items") {
     elements.buildOptimizerStatus.textContent = "Ready. Choose a class and focus, then find a build.";
+    elements.optimizerRetry.hidden = true;
   }
   if (optimizerDataReady.recipes && optimizerDataReady.ingredients) {
     elements.craftOptimizerStatus.textContent = "Ready. Choose a recipe and focus to optimize ingredients.";
@@ -93,6 +94,69 @@ async function postOptimizerRequest(endpoint, payload) {
   return result;
 }
 
+let latestProvisionalBuild = null;
+
+function applyOptimizedBuild(result) {
+  Object.keys(equipped).forEach((slot) => delete equipped[slot]);
+  Object.entries(result.gear || {}).forEach(([slot, item]) => {
+    equipped[slot] = item;
+  });
+  SKILLS.forEach(({ key }) => {
+    skillAllocations[key] = Number(result.allocatedSkillPoints?.[key]) || 0;
+  });
+  renderGear();
+  render();
+}
+
+function formatDuration(milliseconds) {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function renderProvisionalBuild(result) {
+  if (!result?.gear) return;
+  latestProvisionalBuild = result;
+  elements.provisionalBuild.hidden = false;
+  elements.provisionalBuildScore.textContent = `Heuristic score: ${Number(result.score || 0).toFixed(1)} · ${result.method || "estimate"}`;
+  elements.provisionalBuildGear.replaceChildren();
+  GEAR_SLOTS.forEach(({ key, label }) => {
+    const item = result.gear[key];
+    if (!item) return;
+    const slot = document.createElement("dt");
+    slot.textContent = label;
+    const name = document.createElement("dd");
+    name.textContent = getItemName(item);
+    elements.provisionalBuildGear.append(slot, name);
+  });
+}
+
+async function monitorBuildProgress(jobId, stopMonitoring) {
+  while (!stopMonitoring()) {
+    try {
+      const response = await fetch(`/api/optimizer/build/${encodeURIComponent(jobId)}`);
+      if (!response.ok) throw new Error(`Progress endpoint returned HTTP ${response.status}.`);
+      const progress = await response.json();
+      const percent = progress.totalSlots
+        ? Math.round((progress.completedSlots / progress.totalSlots) * 100)
+        : 0;
+      elements.buildSearchProgress.hidden = false;
+      elements.buildProgressBar.value = percent;
+      elements.buildProgressPercent.textContent = `${percent}%`;
+      const elapsed = formatDuration(progress.elapsedMs || 0);
+      const remaining = progress.estimatedRemainingMs === null || progress.estimatedRemainingMs === undefined
+        ? "estimating remaining time"
+        : `${formatDuration(progress.estimatedRemainingMs)} remaining`;
+      elements.buildProgressTime.textContent = `${progress.completedSlots}/${progress.totalSlots} gear slots searched · ${elapsed} elapsed · ${remaining}`;
+      if (progress.best) renderProvisionalBuild(progress.best);
+      if (progress.status !== "running") break;
+    } catch (error) {
+      elements.buildProgressTime.textContent = `Searching · waiting for progress update (${error.message})`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  }
+}
+
 async function optimizeBuild() {
   if (!elements.buildClass.value) {
     elements.buildOptimizerStatus.textContent = "Choose a character class first.";
@@ -100,29 +164,60 @@ async function optimizeBuild() {
   }
   elements.optimizeBuild.disabled = true;
   elements.buildOptimizerStatus.textContent = "Calculating the best gear set...";
+  elements.buildSearchProgress.hidden = false;
+  elements.provisionalBuild.hidden = true;
+  latestProvisionalBuild = null;
+  elements.buildProgressBar.value = 0;
+  elements.buildProgressPercent.textContent = "0%";
+  const jobId = globalThis.crypto?.randomUUID?.() || `build-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  let stopMonitoring = false;
+  const progressMonitor = monitorBuildProgress(jobId, () => stopMonitoring);
   try {
     const result = await postOptimizerRequest("/api/optimizer/build", {
+      jobId,
       level: Number(elements.buildLevel.value),
       characterClass: elements.buildClass.value,
       focus: elements.buildFocus.value,
+      damageElement: elements.spellElement.value,
+      focusWeights: {
+        spellDamage: Math.max(0, Math.min(100, Number(elements.focusSpellWeight.value) || 0)),
+        attackDamage: Math.max(0, Math.min(100, Number(elements.focusAttackWeight.value) || 0)),
+        defense: Math.max(0, Math.min(100, Number(elements.focusDefenseWeight.value) || 0)),
+      },
       excludeQuest: !elements.includeQuestItems.checked,
       excludeUntradeable: !elements.includeUntradeableItems.checked,
     });
-    Object.keys(equipped).forEach((slot) => delete equipped[slot]);
-    Object.entries(result.gear).forEach(([slot, item]) => {
-      equipped[slot] = item;
-    });
-    SKILLS.forEach(({ key }) => {
-      skillAllocations[key] = Number(result.allocatedSkillPoints[key]) || 0;
-    });
-    renderGear();
-    render();
+    applyOptimizedBuild(result);
+    renderProvisionalBuild(result);
+    elements.buildProgressBar.value = 100;
+    elements.buildProgressPercent.textContent = "100%";
+    elements.buildProgressTime.textContent = "Search complete. Final best build applied.";
     elements.buildOptimizerStatus.textContent = `Best ${result.focus} set found for level ${result.level}; ${result.skillPointBudget} skill points used.`;
   } catch (error) {
     console.error("Build optimization failed.", error);
-    elements.buildOptimizerStatus.textContent = error.message;
+    elements.buildOptimizerStatus.textContent = `Build search failed: ${error.message}`;
+    elements.optimizerRetry.hidden = true;
+    if (/connect|network|fetch/i.test(error.message)) elements.optimizerRetry.hidden = false;
   } finally {
+    stopMonitoring = true;
+    await progressMonitor;
     updateOptimizerAvailability();
+  }
+}
+
+async function retryOptimizerConnection() {
+  elements.optimizerRetry.disabled = true;
+  elements.buildOptimizerStatus.textContent = "Checking optimizer connection...";
+  try {
+    if (!items.length) throw new Error("Item data has not loaded yet.");
+    optimizerDataReady.items = false;
+    await syncOptimizerData("items", items);
+  } catch (error) {
+    elements.buildOptimizerStatus.textContent = `Optimizer unavailable. Start it with “docker compose up --build -d backend”, then retry. ${error.message}`;
+    elements.optimizerRetry.hidden = false;
+    updateOptimizerAvailability();
+  } finally {
+    elements.optimizerRetry.disabled = false;
   }
 }
 
@@ -175,10 +270,20 @@ function initializeApplication() {
   elements.professionLevel.addEventListener("input", renderItemCraft);
   elements.ingredientSearch.addEventListener("input", renderIngredientResults);
   elements.optimizeBuild.addEventListener("click", optimizeBuild);
+  elements.optimizerRetry.addEventListener("click", retryOptimizerConnection);
+  elements.useProvisionalBuild.addEventListener("click", () => {
+    if (!latestProvisionalBuild) return;
+    applyOptimizedBuild(latestProvisionalBuild);
+    elements.buildOptimizerStatus.textContent = "Applied the best feasible build found so far; search is still running.";
+  });
+  elements.buildFocus.addEventListener("change", () => {
+    elements.customFocusControls.hidden = elements.buildFocus.value !== "custom";
+  });
   elements.optimizeCraft.addEventListener("click", optimizeCraft);
   [elements.spellMultiplier, elements.spellCastsPerSecond].forEach((input) => {
     input.addEventListener("input", renderCombatSummary);
   });
+  elements.spellElement.addEventListener("change", renderCombatSummary);
 
   elements.categories.addEventListener("click", (event) => handleFilterClick(event, elements.categories));
   elements.subtypes.addEventListener("click", (event) => handleFilterClick(event, elements.subtypes));

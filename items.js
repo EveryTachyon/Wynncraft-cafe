@@ -588,7 +588,8 @@ async function loadItems() {
     renderGear();
     render();
     syncOptimizerData("items", items).catch((error) => {
-      elements.buildOptimizerStatus.textContent = `Optimizer data unavailable: ${error.message}`;
+      elements.buildOptimizerStatus.textContent = `Optimizer unavailable. Start it with “docker compose up --build -d backend”, then retry. ${error.message}`;
+      elements.optimizerRetry.hidden = false;
     });
   } catch (error) {
     setConnection("error", "API unavailable");

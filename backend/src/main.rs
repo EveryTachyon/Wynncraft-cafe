@@ -6,9 +6,14 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::{collections::HashMap, env, sync::Arc};
+use std::{
+    collections::HashMap,
+    env,
+    sync::{Arc, Mutex},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
 use tokio::sync::RwLock;
 
 const MAX_LEVEL: u8 = 121;
@@ -33,18 +38,51 @@ const MAX_CANDIDATES_PER_SLOT: usize = 48;
 #[derive(Clone, Default)]
 struct AppState {
     datasets: Arc<RwLock<HashMap<String, Arc<Vec<Value>>>>>,
+    build_jobs: Arc<Mutex<HashMap<String, BuildProgress>>>,
+}
+
+#[derive(Clone)]
+struct BuildProgress {
+    started_at: Instant,
+    completed_slots: usize,
+    best: Option<Value>,
+    status: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BuildRequest {
+    #[serde(default)]
+    job_id: String,
     level: u8,
     character_class: String,
     focus: String,
     #[serde(default)]
+    damage_element: String,
+    #[serde(default)]
+    focus_weights: FocusWeights,
+    #[serde(default)]
     exclude_quest: bool,
     #[serde(default)]
     exclude_untradeable: bool,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FocusWeights {
+    spell_damage: u8,
+    attack_damage: u8,
+    defense: u8,
+}
+
+impl Default for FocusWeights {
+    fn default() -> Self {
+        Self {
+            spell_damage: 50,
+            attack_damage: 50,
+            defense: 0,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -80,6 +118,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/health", get(health))
         .route("/api/optimizer/data/{kind}", put(update_dataset))
         .route("/api/optimizer/build", post(optimize_build))
+        .route("/api/optimizer/build/{job_id}", get(build_progress))
         .route("/api/optimizer/craft", post(optimize_craft))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .with_state(state);
@@ -141,14 +180,111 @@ async fn optimize_build(
         );
     };
 
-    match tokio::task::spawn_blocking(move || optimize_build_for(&items, request)).await {
-        Ok(Ok(result)) => Json(result).into_response(),
-        Ok(Err(message)) => api_error(StatusCode::UNPROCESSABLE_ENTITY, &message),
+    let job_id = if request.job_id.is_empty() {
+        format!(
+            "build-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        )
+    } else {
+        request.job_id.clone()
+    };
+    let jobs = state.build_jobs.clone();
+    jobs.lock().unwrap_or_else(|error| error.into_inner()).insert(
+        job_id.clone(),
+        BuildProgress {
+            started_at: Instant::now(),
+            completed_slots: 0,
+            best: None,
+            status: "running".to_string(),
+        },
+    );
+
+    let progress_jobs = jobs.clone();
+    let progress_job_id = job_id.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        optimize_build_for(&items, request, |completed_slots, best| {
+            if let Some(progress) = progress_jobs
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get_mut(&progress_job_id)
+            {
+                progress.completed_slots = completed_slots;
+                if best.is_some() {
+                    progress.best = best;
+                }
+            }
+        })
+    })
+    .await;
+
+    match result {
+        Ok(Ok(mut result)) => {
+            if let Some(progress) = jobs
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get_mut(&job_id)
+            {
+                progress.status = "complete".to_string();
+                progress.completed_slots = GEAR_SLOTS.len();
+                progress.best = Some(result.clone());
+            }
+            if let Some(object) = result.as_object_mut() {
+                object.insert("jobId".to_string(), json!(job_id));
+            }
+            Json(result).into_response()
+        }
+        Ok(Err(message)) => {
+            if let Some(progress) = jobs
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get_mut(&job_id)
+            {
+                progress.status = "failed".to_string();
+            }
+            api_error(StatusCode::UNPROCESSABLE_ENTITY, &message)
+        }
         Err(error) => {
             eprintln!("Build optimization task failed: {error}");
+            if let Some(progress) = jobs
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get_mut(&job_id)
+            {
+                progress.status = "failed".to_string();
+            }
             api_error(StatusCode::INTERNAL_SERVER_ERROR, "Build calculation failed.")
         }
     }
+}
+
+async fn build_progress(State(state): State<AppState>, Path(job_id): Path<String>) -> Response {
+    let jobs = state.build_jobs.lock().unwrap_or_else(|error| error.into_inner());
+    let Some(progress) = jobs.get(&job_id) else {
+        return api_error(StatusCode::NOT_FOUND, "Build search was not found.");
+    };
+    let elapsed_ms = progress.started_at.elapsed().as_millis() as u64;
+    let remaining_ms = if progress.completed_slots == 0 {
+        None
+    } else {
+        Some(
+            elapsed_ms
+                .saturating_mul(GEAR_SLOTS.len().saturating_sub(progress.completed_slots) as u64)
+                / progress.completed_slots as u64,
+        )
+    };
+    Json(json!({
+        "jobId": job_id,
+        "status": progress.status,
+        "completedSlots": progress.completed_slots,
+        "totalSlots": GEAR_SLOTS.len(),
+        "elapsedMs": elapsed_ms,
+        "estimatedRemainingMs": remaining_ms,
+        "best": progress.best,
+    }))
+    .into_response()
 }
 
 async fn optimize_craft(
@@ -187,9 +323,15 @@ async fn optimize_craft(
     }
 }
 
-fn optimize_build_for(items: &[Value], request: BuildRequest) -> Result<Value, String> {
+fn optimize_build_for(
+    items: &[Value],
+    request: BuildRequest,
+    mut on_progress: impl FnMut(usize, Option<Value>),
+) -> Result<Value, String> {
     let class = request.character_class.trim().to_lowercase();
     let focus = request.focus.as_str();
+    let weights = normalized_focus_weights(focus, request.focus_weights);
+    let damage_element = normalize_damage_element(&request.damage_element);
     let points_budget = skill_points_for_level(request.level);
     let mut slot_candidates = Vec::with_capacity(GEAR_SLOTS.len());
 
@@ -201,7 +343,7 @@ fn optimize_build_for(items: &[Value], request: BuildRequest) -> Result<Value, S
             .filter(|item| item_matches_class(item, &class))
             .filter(|item| !request.exclude_quest || !is_quest_item(item))
             .filter(|item| !request.exclude_untradeable || is_tradeable(item))
-            .map(|item| make_candidate(item.clone(), focus))
+            .map(|item| make_candidate(item.clone(), weights, damage_element))
             .collect();
 
         candidates.sort_by(|a, b| {
@@ -234,6 +376,29 @@ fn optimize_build_for(items: &[Value], request: BuildRequest) -> Result<Value, S
         });
         next.truncate(BUILD_BEAM_WIDTH);
         beam = next;
+
+        let progress_best = beam
+            .iter()
+            .filter_map(|partial| {
+                complete_partial(
+                    partial,
+                    slot_index + 1,
+                    &slot_candidates,
+                    points_budget,
+                )
+            })
+            .max_by(|first, second| first.score.total_cmp(&second.score));
+        let snapshot = progress_best.map(|partial| {
+                    create_build_result(
+                        &partial,
+                        &slot_candidates,
+                        request.level,
+                        focus,
+                        weights,
+                        damage_element,
+                    )
+        });
+        on_progress(slot_index + 1, snapshot);
     }
 
     let best = beam
@@ -250,28 +415,80 @@ fn optimize_build_for(items: &[Value], request: BuildRequest) -> Result<Value, S
             )
         })?;
 
-    let (requirements, bonuses) = build_skill_totals(&best, &slot_candidates);
+    Ok(create_build_result(
+        &best,
+        &slot_candidates,
+        request.level,
+        focus,
+        weights,
+        damage_element,
+    ))
+}
+
+fn complete_partial(
+    partial: &PartialBuild,
+    next_slot: usize,
+    slots: &[Vec<Candidate>],
+    budget: u16,
+) -> Option<PartialBuild> {
+    let mut completed = partial.clone();
+    for slot_index in next_slot..slots.len() {
+        let candidate_index = slots[slot_index]
+            .iter()
+            .enumerate()
+            .filter_map(|(candidate_index, candidate)| {
+                let mut selected = completed.clone();
+                selected.selected.push(candidate_index);
+                let (requirements, bonuses) = build_skill_totals(&selected, slots);
+                skill_requirements_fit(&requirements, &bonuses, budget)
+                    .then_some((candidate_index, candidate_rank(candidate)))
+            })
+            .max_by(|first, second| first.1.total_cmp(&second.1))?
+            .0;
+        completed.score += slots[slot_index][candidate_index].score;
+        completed.selected.push(candidate_index);
+    }
+    let (requirements, bonuses) = build_skill_totals(&completed, slots);
+    skill_requirements_fit(&requirements, &bonuses, budget).then_some(completed)
+}
+
+fn create_build_result(
+    build: &PartialBuild,
+    slots: &[Vec<Candidate>],
+    level: u8,
+    focus: &str,
+    weights: FocusWeights,
+    damage_element: &str,
+) -> Value {
+    let (requirements, bonuses) = build_skill_totals(build, slots);
     let mut allocations = required_base_points(&requirements, &bonuses);
-    distribute_remaining_points(&mut allocations, points_budget, focus);
+    distribute_remaining_points(
+        &mut allocations,
+        skill_points_for_level(level),
+        &bonuses,
+        weights,
+    );
     let mut gear = Map::new();
-    for (slot_index, candidate_index) in best.selected.iter().enumerate() {
+    for (slot_index, candidate_index) in build.selected.iter().enumerate() {
         gear.insert(
             GEAR_SLOTS[slot_index].to_string(),
-            slot_candidates[slot_index][*candidate_index].item.clone(),
+            slots[slot_index][*candidate_index].item.clone(),
         );
     }
 
-    Ok(json!({
+    json!({
         "focus": focus,
-        "level": request.level,
-        "skillPointBudget": points_budget,
+        "level": level,
+        "skillPointBudget": skill_points_for_level(level),
         "allocatedSkillPoints": skill_map(&allocations),
+        "focusWeights": weights,
+        "damageElement": damage_element,
         "gearSkillBonuses": skill_map_signed(&bonuses),
         "gearRequirements": skill_map_signed(&requirements),
         "gear": gear,
-        "score": best.score,
+        "score": build.score,
         "method": "heuristic comparison using Wynncraft skill scaling and identification categories; not an exact spell or target damage simulation"
-    }))
+    })
 }
 
 fn optimize_craft_for(
@@ -417,13 +634,15 @@ fn is_tradeable(item: &Value) -> bool {
     true
 }
 
-fn make_candidate(item: Value, focus: &str) -> Candidate {
+fn make_candidate(item: Value, weights: FocusWeights, damage_element: &str) -> Candidate {
     let requirements = skill_values(item.get("requirements"), false);
     let skill_bonuses = skill_values(item.get("identifications"), true);
-    let mut score = score_stats(item.get("identifications"), focus)
-        + score_stats(item.get("base"), focus);
-    if focus != "defense" {
-        score += item.get("averageDps").and_then(number_value).unwrap_or(0.0);
+    let mut score = score_build_stats(item.get("identifications"), weights, damage_element)
+        + score_build_stats(item.get("base"), weights, damage_element);
+    if weights.spell_damage + weights.attack_damage > 0 {
+        score += item.get("averageDps").and_then(number_value).unwrap_or(0.0)
+            * f64::from(weights.spell_damage + weights.attack_damage)
+            / 100.0;
     }
     Candidate {
         item,
@@ -511,22 +730,22 @@ fn skill_values(values: Option<&Value>, allow_raw: bool) -> [i32; 5] {
     })
 }
 
-fn distribute_remaining_points(allocations: &mut [u16; 5], budget: u16, focus: &str) {
+fn distribute_remaining_points(
+    allocations: &mut [u16; 5],
+    budget: u16,
+    gear_bonuses: &[i32; 5],
+    weights: FocusWeights,
+    damage_element: &str,
+) {
     let used: u16 = allocations.iter().sum();
     let remaining = budget.saturating_sub(used);
-    let focus_skills: &[usize] = match focus {
-        "damage" => &[0, 1, 2],
-        "defense" => &[3, 4],
-        _ => &[0, 1, 2, 3, 4],
-    };
-    for index in 0..usize::from(remaining) {
-        let preferred = (0..focus_skills.len())
-            .map(|offset| focus_skills[(index + offset) % focus_skills.len()])
-            .find(|skill| allocations[*skill] < MAX_MANUAL_SKILL_POINTS_PER_STAT);
-        let skill = preferred.or_else(|| {
-            (0..SKILLS.len())
-                .find(|skill| allocations[*skill] < MAX_MANUAL_SKILL_POINTS_PER_STAT)
-        });
+    for _ in 0..usize::from(remaining) {
+        let skill = (0..SKILLS.len())
+            .filter(|skill| allocations[*skill] < MAX_MANUAL_SKILL_POINTS_PER_STAT)
+            .max_by(|first, second| {
+                marginal_skill_score(*first, allocations, gear_bonuses, weights, damage_element)
+                    .total_cmp(&marginal_skill_score(*second, allocations, gear_bonuses, weights, damage_element))
+            });
         if let Some(skill) = skill {
             allocations[skill] += 1;
         }
@@ -550,6 +769,162 @@ fn score_stats(values: Option<&Value>, focus: &str) -> f64 {
             score_identification(key, stat, focus)
         })
         .sum()
+}
+
+fn normalized_focus_weights(focus: &str, requested: FocusWeights) -> FocusWeights {
+    let preset = match focus {
+        "spell" => [100, 0, 0],
+        "attack" => [0, 100, 0],
+        "damage" => [50, 50, 0],
+        "defense" => [0, 0, 100],
+        "balanced" => [25, 25, 50],
+        _ => [requested.spell_damage, requested.attack_damage, requested.defense],
+    };
+    let total: u16 = preset.iter().map(|value| u16::from(*value)).sum();
+    if total == 0 {
+        return FocusWeights::default();
+    }
+    let to_percent = |value: u8| (u16::from(value) * 100 / total).min(100) as u8;
+    FocusWeights {
+        spell_damage: to_percent(preset[0]),
+        attack_damage: to_percent(preset[1]),
+        defense: to_percent(preset[2]),
+    }
+}
+
+fn normalize_damage_element(element: &str) -> &'static str {
+    match element.to_lowercase().as_str() {
+        "earth" => "earth",
+        "thunder" => "thunder",
+        "water" => "water",
+        "fire" => "fire",
+        "air" => "air",
+        _ => "neutral",
+    }
+}
+
+fn marginal_skill_score(
+    skill: usize,
+    allocations: &[u16; 5],
+    gear_bonuses: &[i32; 5],
+    weights: FocusWeights,
+    damage_element: &str,
+) -> f64 {
+    let points = (i32::from(allocations[skill]) + gear_bonuses[skill]).clamp(0, 150);
+    match skill {
+        0..=2 => {
+            let element_matches = match skill {
+                0 => damage_element == "earth",
+                1 => damage_element == "thunder",
+                2 => damage_element == "water",
+                _ => false,
+            };
+            let weight = if element_matches {
+                u16::from(weights.spell_damage + weights.attack_damage)
+            } else {
+                0
+            };
+            let gain = skill_effect_percent(skill, points + 1) - skill_effect_percent(skill, points);
+            gain * f64::from(weight) / 100.0
+        }
+        3 => {
+            let gain = expected_defence_percent(points + 1, 0) - expected_defence_percent(points, 0);
+            let elemental_gain = if damage_element == "fire" {
+                skill_effect_percent(3, points + 1) - skill_effect_percent(3, points)
+            } else {
+                0.0
+            };
+            (gain * f64::from(weights.defense)
+                + elemental_gain * f64::from(weights.spell_damage + weights.attack_damage)) / 100.0
+        }
+        4 => {
+            let gain = expected_defence_percent(0, points + 1) - expected_defence_percent(0, points);
+            let elemental_gain = if damage_element == "air" {
+                skill_effect_percent(4, points + 1) - skill_effect_percent(4, points)
+            } else {
+                0.0
+            };
+            (gain * f64::from(weights.defense)
+                + elemental_gain * f64::from(weights.spell_damage + weights.attack_damage)) / 100.0
+        }
+        _ => 0.0,
+    }
+}
+
+fn score_build_stats(values: Option<&Value>, weights: FocusWeights, damage_element: &str) -> f64 {
+    let Some(values) = values.and_then(Value::as_object) else {
+        return 0.0;
+    };
+    values
+        .iter()
+        .map(|(key, value)| {
+            score_build_identification(key, number_value(value).unwrap_or(0.0), weights, damage_element)
+        })
+        .sum()
+}
+
+fn score_build_identification(
+    key: &str,
+    value: f64,
+    weights: FocusWeights,
+    damage_element: &str,
+) -> f64 {
+    let normalized = normalize_id_key(key);
+    if let Some(skill) = skill_index_for_key(&normalized) {
+        let effect = skill_effect_percent(skill, value.abs().round() as i32) * value.signum();
+        return match skill {
+            0 if damage_element == "earth" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
+            1 if damage_element == "thunder" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
+            2 if damage_element == "water" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
+            3 if damage_element == "fire" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
+            4 if damage_element == "air" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
+            3 | 4 => expected_defence_percent(
+                    if skill == 3 { value.abs().round() as i32 } else { 0 },
+                    if skill == 4 { value.abs().round() as i32 } else { 0 },
+                ) * value.signum() * f64::from(weights.defense) / 100.0,
+            _ => 0.0,
+        };
+    }
+
+    let typed_element = ["earth", "thunder", "water", "fire", "air"]
+        .into_iter()
+        .find(|element| normalized.starts_with(element));
+    if typed_element.is_some_and(|element| element != damage_element) {
+        return 0.0;
+    }
+    if normalized.starts_with("elemental") && damage_element == "neutral" {
+        return 0.0;
+    }
+
+    let is_damage = normalized.contains("damage")
+        && !normalized.contains("poison")
+        && !normalized.contains("thorns")
+        && !normalized.contains("reflection");
+    let is_defense = normalized.contains("health")
+        || normalized.contains("defence")
+        || normalized.contains("defense")
+        || normalized.contains("lifesteal");
+    let mut score = 0.0;
+    if is_damage {
+        let stat_value = if normalized.starts_with("raw") { value / 10.0 } else { value };
+        let weighted = if normalized.contains("spell") {
+            f64::from(weights.spell_damage)
+        } else if normalized.contains("mainattack") {
+            f64::from(weights.attack_damage)
+        } else {
+            f64::from(weights.spell_damage + weights.attack_damage)
+        };
+        score += stat_value * weighted / 100.0;
+    }
+    if is_defense {
+        let defense_score = if normalized.contains("health") {
+            value / 100.0
+        } else {
+            value / 10.0
+        };
+        score += defense_score * f64::from(weights.defense) / 100.0;
+    }
+    score
 }
 
 fn score_identification(key: &str, value: f64, focus: &str) -> f64 {
@@ -662,7 +1037,7 @@ fn skill_index_for_key(key: &str) -> Option<usize> {
 }
 
 fn is_valid_focus(focus: &str) -> bool {
-    matches!(focus, "damage" | "defense" | "balanced")
+    matches!(focus, "spell" | "attack" | "damage" | "defense" | "balanced" | "custom")
 }
 
 fn record_key(record: &Value) -> String {
@@ -1005,7 +1380,13 @@ mod tests {
     #[test]
     fn remaining_allocations_never_exceed_one_hundred_per_skill() {
         let mut allocations = [0; 5];
-        distribute_remaining_points(&mut allocations, 200, "damage");
+        distribute_remaining_points(
+            &mut allocations,
+            200,
+            &[0; 5],
+            normalized_focus_weights("damage", FocusWeights::default()),
+            "neutral",
+        );
         assert_eq!(allocations.iter().sum::<u16>(), 200);
         assert!(allocations
             .iter()
@@ -1020,5 +1401,84 @@ mod tests {
         assert_eq!(score_identification("reflection", 100.0, "defense"), 0.0);
         assert_eq!(score_identification("rawSpellDamage", 100.0, "damage"), 10.0);
         assert_eq!(score_identification("strength", 25.0, "damage"), 23.8);
+    }
+
+    #[test]
+    fn build_focus_weights_separate_spell_and_attack_damage_ids() {
+        let spell = FocusWeights {
+            spell_damage: 100,
+            attack_damage: 0,
+            defense: 0,
+        };
+        let attack = FocusWeights {
+            spell_damage: 0,
+            attack_damage: 100,
+            defense: 0,
+        };
+        assert_eq!(score_build_identification("spellDamage", 40.0, spell, "neutral"), 40.0);
+        assert_eq!(score_build_identification("mainAttackDamage", 25.0, spell, "neutral"), 0.0);
+        assert_eq!(score_build_identification("mainAttackDamage", 25.0, attack, "neutral"), 25.0);
+        assert_eq!(score_build_identification("spellDamage", 40.0, attack, "neutral"), 0.0);
+        assert_eq!(score_build_identification("earthDamage", 40.0, spell, "neutral"), 0.0);
+        assert_eq!(score_build_identification("earthDamage", 40.0, spell, "earth"), 40.0);
+    }
+
+    #[test]
+    fn custom_focus_weights_are_normalized_and_presets_override_them() {
+        let custom = normalized_focus_weights(
+            "custom",
+            FocusWeights {
+                spell_damage: 70,
+                attack_damage: 20,
+                defense: 10,
+            },
+        );
+        assert_eq!(custom.spell_damage, 70);
+        assert_eq!(custom.attack_damage, 20);
+        assert_eq!(custom.defense, 10);
+        let spell = normalized_focus_weights("spell", FocusWeights::default());
+        assert_eq!((spell.spell_damage, spell.attack_damage, spell.defense), (100, 0, 0));
+    }
+
+    #[test]
+    fn build_search_emits_complete_feasible_progress_snapshots() {
+        let mut items = vec![json!({
+            "name": "Test weapon",
+            "type": "weapon",
+            "averageDps": 1000,
+            "attackSpeed": "Fast",
+            "identifications": { "spellDamage": 20 }
+        })];
+        for subtype in ["helmet", "chestplate", "leggings", "boots"] {
+            items.push(json!({ "name": subtype, "type": "armour", "subType": subtype }));
+        }
+        for subtype in ["ring", "bracelet", "necklace"] {
+            items.push(json!({ "name": subtype, "type": "accessory", "subType": subtype }));
+        }
+        let mut snapshots = Vec::new();
+        let result = optimize_build_for(
+            &items,
+            BuildRequest {
+                job_id: "test-job".to_string(),
+                level: 121,
+                character_class: "archer".to_string(),
+                focus: "spell".to_string(),
+                focus_weights: FocusWeights::default(),
+                damage_element: "neutral".to_string(),
+                exclude_quest: false,
+                exclude_untradeable: false,
+            },
+            |completed_slots, best| snapshots.push((completed_slots, best)),
+        )
+        .unwrap();
+
+        assert_eq!(snapshots.len(), GEAR_SLOTS.len());
+        assert!(snapshots.iter().all(|(slots, best)| {
+            *slots > 0
+                && best.as_ref().is_some_and(|build| {
+                    build["gear"].as_object().is_some_and(|gear| gear.len() == GEAR_SLOTS.len())
+                })
+        }));
+        assert_eq!(result["focusWeights"]["spellDamage"], 100);
     }
 }

@@ -301,17 +301,82 @@ function getSkillDamagePercent(points) {
   return 80.8;
 }
 
-function getWeaponAttacksPerSecond(weapon) {
+function getWeaponAttacksPerSecond(weapon, tierShift = 0) {
   const speed = String(weapon.attackSpeed || "").toLocaleLowerCase().replace(/[^a-z]/g, "");
-  return ({
-    superslow: 0.51,
-    veryslow: 0.83,
-    slow: 1.5,
-    normal: 2.05,
-    fast: 2.5,
-    veryfast: 3.1,
-    superfast: 4.3,
-  })[speed] || 0;
+  const tiers = [
+    ["superslow", 0.51], ["veryslow", 0.83], ["slow", 1.5], ["normal", 2.05],
+    ["fast", 2.5], ["veryfast", 3.1], ["superfast", 4.3],
+  ];
+  const index = tiers.findIndex(([key]) => key === speed);
+  if (index < 0) return 0;
+  return tiers[Math.max(0, Math.min(tiers.length - 1, index + tierShift))][1];
+}
+
+function getWeaponBaseSplits(weapon, baseHit) {
+  const damage = weapon.damage || weapon.damages || weapon.base?.damage || weapon.base?.damages || weapon.baseDamage;
+  const elementKeys = ["neutral", "earth", "thunder", "water", "fire", "air"];
+  const splits = elementKeys.map((element) => {
+    const parts = getNumericStatComponents(damage?.[element]);
+    const amount = parts ? (parts.min + parts.max) / 2 : 0;
+    return [element, Math.max(0, amount)];
+  });
+  const total = splits.reduce((sum, [, amount]) => sum + amount, 0);
+  if (!total) return [["neutral", baseHit]];
+  return splits
+    .filter(([, amount]) => amount > 0)
+    .map(([element, amount]) => [element, baseHit * amount / total]);
+}
+
+function getElementSkillDamage(element) {
+  const skillByElement = {
+    earth: "strength",
+    thunder: "dexterity",
+    water: "intelligence",
+    fire: "defence",
+    air: "agility",
+  };
+  const skill = skillByElement[element];
+  if (!skill) return 0;
+  return getSkillDamagePercent(skillAllocations[skill] + getGearSkillBonuses()[skill]);
+}
+
+function getDamageIdModifiers(kind, element) {
+  const elementCapitalized = element === "neutral" ? "" : `${element[0].toLocaleUpperCase()}${element.slice(1)}`;
+  const generalPercent = getCombinedDamageId((key) => ["damage", "damagebonus", "alldamage"].includes(key));
+  const kindPercent = getCombinedDamageId((key) => key === kind);
+  const elementPercent = elementCapitalized
+    ? getCombinedDamageId((key) => key === `${element}damage` || key === `${element}${kind}`)
+    : 0;
+  const elementalPercent = elementCapitalized
+    ? getCombinedDamageId((key) => key === "elementaldamage" || key === `elemental${kind}`)
+    : 0;
+  const generalRaw = getCombinedDamageId((key) => key === `raw${kind}`);
+  const typedRaw = elementCapitalized
+    ? getCombinedDamageId((key) => key === `raw${element}${kind}` || key === `raw${element}damage`)
+    : getCombinedDamageId((key) => key === `rawneutral${kind}`);
+  const elementalRaw = elementCapitalized
+    ? getCombinedDamageId((key) => key === `rawelemental${kind}` || key === "rawelementaldamage")
+    : 0;
+  const skillBonus = getElementSkillDamage(element);
+  return {
+    multiplier: Math.max(0, 1 + (
+      generalPercent + kindPercent + elementPercent + elementalPercent + skillBonus
+    ) / 100),
+    raw: typedRaw + elementalRaw,
+    generalRaw,
+  };
+}
+
+function getActiveBonusDamageEstimate() {
+  const selected = [...activeBonuses]
+    .map((id) => Object.values(BUILD_BONUSES).flat().find((bonus) => bonus.id === id))
+    .filter((bonus) => Number.isFinite(bonus?.damagePercent));
+  const percent = selected.reduce((total, bonus) => total + bonus.damagePercent, 0);
+  return {
+    percent,
+    multiplier: Math.max(0, 1 + percent / 100),
+    count: selected.length,
+  };
 }
 
 function calculateCombatEstimates() {
@@ -319,40 +384,40 @@ function calculateCombatEstimates() {
   const weaponDps = Number(weapon?.averageDps);
   if (!weapon || !Number.isFinite(weaponDps) || weaponDps <= 0) return null;
 
-  const attacksPerSecond = getWeaponAttacksPerSecond(weapon);
+  const baseAttacksPerSecond = getWeaponAttacksPerSecond(weapon);
+  const attackSpeedShift = Math.round(getCombinedDamageId((key) => key === "attackspeed"));
+  const attacksPerSecond = getWeaponAttacksPerSecond(weapon, attackSpeedShift);
   const spellMultiplierInput = Number(elements.spellMultiplier.value);
   const castsPerSecondInput = Number(elements.spellCastsPerSecond.value);
   const spellMultiplier = Math.min(10000, Math.max(0, Number.isFinite(spellMultiplierInput) ? spellMultiplierInput : 0)) / 100;
   const castsPerSecond = Math.min(20, Math.max(0, Number.isFinite(castsPerSecondInput) ? castsPerSecondInput : 0));
-  const strength = skillAllocations.strength + getGearSkillBonuses().strength;
-  const strengthDamage = getSkillDamagePercent(strength);
-  const generalDamage = getCombinedDamageId((key) => ["damage", "damagebonus", "alldamage"].includes(key));
-  const mainAttackDamage = getCombinedDamageId((key) => key === "mainattackdamage");
-  const spellDamage = getCombinedDamageId((key) => key === "spelldamage");
-  const rawMainAttackDamage = getCombinedDamageId((key) => key === "rawmainattackdamage");
-  const rawSpellDamage = getCombinedDamageId((key) => key === "rawspelldamage");
-
-  const attackMultiplier = Math.max(0, 1 + (generalDamage + mainAttackDamage + strengthDamage) / 100);
-  const spellDamageMultiplier = Math.max(0, 1 + (generalDamage + spellDamage + strengthDamage) / 100);
-  const baseAttackHit = attacksPerSecond ? weaponDps / attacksPerSecond : null;
-  const attackHit = baseAttackHit === null
+  const baseAttackHit = baseAttacksPerSecond ? weaponDps / baseAttacksPerSecond : null;
+  const attackHit = baseAttackHit === null || !attacksPerSecond
     ? null
-    : Math.max(0, baseAttackHit * attackMultiplier + rawMainAttackDamage);
+    : getWeaponBaseSplits(weapon, baseAttackHit).reduce((total, [element, hit]) => {
+      const modifiers = getDamageIdModifiers("mainattackdamage", element);
+      return total + hit * modifiers.multiplier + modifiers.raw;
+    }, getCombinedDamageId((key) => key === "rawmainattackdamage"));
   const baseSpellHit = weaponDps * spellMultiplier;
-  const spellHit = Math.max(0, baseSpellHit * spellDamageMultiplier + rawSpellDamage);
-  const attackDps = attackHit === null ? null : attackHit * attacksPerSecond;
+  const spellModifiers = getDamageIdModifiers("spelldamage", elements.spellElement.value);
+  const spellHit = Math.max(0, baseSpellHit * spellModifiers.multiplier + spellModifiers.raw + spellModifiers.generalRaw);
+  const bonusEstimate = getActiveBonusDamageEstimate();
+  const buffedAttackHit = attackHit === null ? null : attackHit * bonusEstimate.multiplier;
+  const buffedSpellHit = spellHit * bonusEstimate.multiplier;
+  const attackDps = buffedAttackHit === null ? null : buffedAttackHit * attacksPerSecond;
   const baseSpellDps = baseSpellHit * castsPerSecond;
-  const spellDps = spellHit * castsPerSecond;
+  const spellDps = buffedSpellHit * castsPerSecond;
 
   return {
-    attackHit,
+    attackHit: buffedAttackHit,
     baseAttackHit,
     attackDps,
     baseAttackDps: weaponDps,
-    spellHit,
+    spellHit: buffedSpellHit,
     baseSpellHit,
     spellDps,
     baseSpellDps,
+    bonusEstimate,
   };
 }
 
@@ -369,6 +434,16 @@ function renderCombatSummary() {
     empty.textContent = "Equip a weapon with average DPS to estimate damage.";
     elements.combatSummary.append(empty);
     return;
+  }
+
+  if (estimates.bonusEstimate.count > 0) {
+    const bonusNote = document.createElement("p");
+    bonusNote.className = "combat-empty";
+    bonusNote.textContent =
+      `${estimates.bonusEstimate.count} percentage buff(s) selected: ` +
+      `+${estimates.bonusEstimate.percent}% estimate (${estimates.bonusEstimate.multiplier.toFixed(2)}x final damage). ` +
+      "Buffs without explicit percentages are not included.";
+    elements.combatSummary.append(bonusNote);
   }
 
   [
@@ -421,6 +496,7 @@ function renderBonuses() {
         if (activeBonuses.has(bonus.id)) activeBonuses.delete(bonus.id);
         else activeBonuses.add(bonus.id);
         renderBonuses();
+        renderCombatSummary();
       });
       options.append(button);
     });

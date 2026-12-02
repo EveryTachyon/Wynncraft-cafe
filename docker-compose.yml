@@ -6,6 +6,8 @@ services:
       PORT: "4174"
     expose:
       - "4174"
+    ports:
+      - "127.0.0.1:4174:4174"
 
   web:
     build:
