@@ -12,7 +12,7 @@ use std::{
     collections::HashMap,
     env,
     sync::{Arc, Mutex},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::RwLock;
 
@@ -192,7 +192,11 @@ async fn optimize_build(
         request.job_id.clone()
     };
     let jobs = state.build_jobs.clone();
-    jobs.lock().unwrap_or_else(|error| error.into_inner()).insert(
+    let mut job_entries = jobs.lock().unwrap_or_else(|error| error.into_inner());
+    job_entries.retain(|_, progress| {
+        progress.status == "running" || progress.started_at.elapsed() < Duration::from_secs(1800)
+    });
+    job_entries.insert(
         job_id.clone(),
         BuildProgress {
             started_at: Instant::now(),
@@ -201,6 +205,7 @@ async fn optimize_build(
             status: "running".to_string(),
         },
     );
+    drop(job_entries);
 
     let progress_jobs = jobs.clone();
     let progress_job_id = job_id.clone();
@@ -786,10 +791,16 @@ fn normalized_focus_weights(focus: &str, requested: FocusWeights) -> FocusWeight
         return FocusWeights::default();
     }
     let to_percent = |value: u8| (u16::from(value) * 100 / total).min(100) as u8;
+    let mut normalized = preset.map(to_percent);
+    let allocated: u16 = normalized.iter().map(|value| u16::from(*value)).sum();
+    let largest_weight = (0..preset.len())
+        .max_by_key(|index| preset[*index])
+        .unwrap_or(0);
+    normalized[largest_weight] += (100 - allocated) as u8;
     FocusWeights {
-        spell_damage: to_percent(preset[0]),
-        attack_damage: to_percent(preset[1]),
-        defense: to_percent(preset[2]),
+        spell_damage: normalized[0],
+        attack_damage: normalized[1],
+        defense: normalized[2],
     }
 }
 
@@ -812,42 +823,28 @@ fn marginal_skill_score(
     damage_element: &str,
 ) -> f64 {
     let points = (i32::from(allocations[skill]) + gear_bonuses[skill]).clamp(0, 150);
+    let damage_weight = f64::from(weights.spell_damage + weights.attack_damage);
+    let damage_multiplier = skill_damage_multiplier(skill, damage_element);
+    let damage_gain = (skill_effect_percent(skill, points + 1) - skill_effect_percent(skill, points))
+        * damage_multiplier
+        * damage_weight
+        / 100.0;
+    let defense_gain = match skill {
+        3 => expected_defence_percent(points + 1, 0) - expected_defence_percent(points, 0),
+        4 => expected_defence_percent(0, points + 1) - expected_defence_percent(0, points),
+        _ => 0.0,
+    };
+    damage_gain + defense_gain * f64::from(weights.defense) / 100.0
+}
+
+fn skill_damage_multiplier(skill: usize, damage_element: &str) -> f64 {
     match skill {
-        0..=2 => {
-            let element_matches = match skill {
-                0 => damage_element == "earth",
-                1 => damage_element == "thunder",
-                2 => damage_element == "water",
-                _ => false,
-            };
-            let weight = if element_matches {
-                u16::from(weights.spell_damage + weights.attack_damage)
-            } else {
-                0
-            };
-            let gain = skill_effect_percent(skill, points + 1) - skill_effect_percent(skill, points);
-            gain * f64::from(weight) / 100.0
-        }
-        3 => {
-            let gain = expected_defence_percent(points + 1, 0) - expected_defence_percent(points, 0);
-            let elemental_gain = if damage_element == "fire" {
-                skill_effect_percent(3, points + 1) - skill_effect_percent(3, points)
-            } else {
-                0.0
-            };
-            (gain * f64::from(weights.defense)
-                + elemental_gain * f64::from(weights.spell_damage + weights.attack_damage)) / 100.0
-        }
-        4 => {
-            let gain = expected_defence_percent(0, points + 1) - expected_defence_percent(0, points);
-            let elemental_gain = if damage_element == "air" {
-                skill_effect_percent(4, points + 1) - skill_effect_percent(4, points)
-            } else {
-                0.0
-            };
-            (gain * f64::from(weights.defense)
-                + elemental_gain * f64::from(weights.spell_damage + weights.attack_damage)) / 100.0
-        }
+        0 if damage_element == "earth" => 2.0,
+        0 => 1.0,
+        1 if damage_element == "thunder" => 1.0,
+        2 if damage_element == "water" => 1.0,
+        3 if damage_element == "fire" => 1.0,
+        4 if damage_element == "air" => 1.0,
         _ => 0.0,
     }
 }
@@ -873,18 +870,17 @@ fn score_build_identification(
     let normalized = normalize_id_key(key);
     if let Some(skill) = skill_index_for_key(&normalized) {
         let effect = skill_effect_percent(skill, value.abs().round() as i32) * value.signum();
-        return match skill {
-            0 if damage_element == "earth" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
-            1 if damage_element == "thunder" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
-            2 if damage_element == "water" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
-            3 if damage_element == "fire" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
-            4 if damage_element == "air" => effect * f64::from(weights.spell_damage + weights.attack_damage) / 100.0,
-            3 | 4 => expected_defence_percent(
-                    if skill == 3 { value.abs().round() as i32 } else { 0 },
-                    if skill == 4 { value.abs().round() as i32 } else { 0 },
-                ) * value.signum() * f64::from(weights.defense) / 100.0,
+        let damage_weight = f64::from(weights.spell_damage + weights.attack_damage);
+        let damage_multiplier = skill_damage_multiplier(skill, damage_element);
+        let damage_score = effect * damage_multiplier * damage_weight / 100.0;
+        let defense_effect = match skill {
+            3 => expected_defence_percent(value.abs().round() as i32, 0),
+            4 => expected_defence_percent(0, value.abs().round() as i32),
             _ => 0.0,
         };
+        let defense_score =
+            defense_effect * value.signum() * f64::from(weights.defense) / 100.0;
+        return damage_score + defense_score;
     }
 
     let typed_element = ["earth", "thunder", "water", "fire", "air"]
@@ -993,35 +989,23 @@ fn expected_defence_percent(defence: i32, agility: i32) -> f64 {
 }
 
 fn skill_effect_percent(skill: usize, points: i32) -> f64 {
-    let points = points.clamp(0, MAX_EFFECTIVE_SKILL_POINTS) as f64;
+    let points = points.clamp(0, MAX_EFFECTIVE_SKILL_POINTS);
+    let base_effect = skill_points_to_percentage(points);
     match skill {
-        0..=2 => interpolate_skill_curve(points),
-        3 if points <= 100.0 => interpolate_skill_curve(points),
-        3 => 65.0 + ((points - 100.0) / 50.0) * 5.0,
-        4 => interpolate_skill_curve(points) * 76.8 / 80.8,
+        0..=2 => base_effect,
+        3 => base_effect * 0.867,
+        4 => base_effect * 0.951,
         _ => 0.0,
     }
 }
 
-fn interpolate_skill_curve(points: f64) -> f64 {
-    const CURVE: [(f64, f64); 7] = [
-        (0.0, 0.0),
-        (25.0, 23.8),
-        (50.0, 40.0),
-        (75.0, 53.0),
-        (100.0, 65.0),
-        (125.0, 74.0),
-        (150.0, 80.8),
-    ];
-    for pair in CURVE.windows(2) {
-        let (start_points, start_effect) = pair[0];
-        let (end_points, end_effect) = pair[1];
-        if points <= end_points {
-            let progress = (points - start_points) / (end_points - start_points);
-            return start_effect + progress * (end_effect - start_effect);
-        }
+fn skill_points_to_percentage(points: i32) -> f64 {
+    let points = points.clamp(0, MAX_EFFECTIVE_SKILL_POINTS) as f64;
+    if points == 0.0 {
+        return 0.0;
     }
-    80.8
+    let ratio: f64 = 0.9908;
+    ratio / (1.0 - ratio) * (1.0 - ratio.powf(points))
 }
 
 fn normalize_id_key(key: &str) -> String {
@@ -1353,11 +1337,11 @@ mod tests {
 
     #[test]
     fn skill_effects_follow_documented_scaling_values() {
-        assert_eq!(skill_effect_percent(0, 25), 23.8);
-        assert_eq!(skill_effect_percent(0, 100), 65.0);
-        assert_eq!(skill_effect_percent(0, 150), 80.8);
-        assert_eq!(skill_effect_percent(3, 150), 70.0);
-        assert!((skill_effect_percent(4, 150) - 76.8).abs() < f64::EPSILON);
+        assert!((skill_effect_percent(0, 10) - 9.507711912445085).abs() < 1e-10);
+        assert!((skill_effect_percent(0, 25) - 22.218879073958288).abs() < 1e-10);
+        assert!((skill_effect_percent(0, 150) - 80.77423873602497).abs() < 1e-10);
+        assert!((skill_effect_percent(3, 150) - 70.03126498413364).abs() < 1e-10);
+        assert!((skill_effect_percent(4, 150) - 76.81630103795975).abs() < 1e-10);
     }
 
     #[test]
@@ -1425,6 +1409,51 @@ mod tests {
     }
 
     #[test]
+    fn strength_improves_all_damage_and_adds_earth_damage() {
+        let damage_focus = FocusWeights {
+            spell_damage: 100,
+            attack_damage: 0,
+            defense: 0,
+        };
+        let strength_effect = skill_effect_percent(0, 25);
+
+        assert_eq!(
+            score_build_identification("strength", 25.0, damage_focus, "neutral"),
+            strength_effect
+        );
+        assert_eq!(
+            score_build_identification("strength", 25.0, damage_focus, "earth"),
+            strength_effect * 2.0
+        );
+        assert_eq!(
+            marginal_skill_score(0, &[0; 5], &[0; 5], damage_focus, "neutral"),
+            skill_effect_percent(0, 1)
+        );
+    }
+
+    #[test]
+    fn fire_and_air_skill_points_keep_damage_and_defense_value_in_mixed_focus() {
+        let mixed_focus = FocusWeights {
+            spell_damage: 50,
+            attack_damage: 0,
+            defense: 50,
+        };
+        let fire_damage = skill_effect_percent(3, 25);
+        let fire_defense = expected_defence_percent(25, 0);
+        let air_damage = skill_effect_percent(4, 25);
+        let air_defense = expected_defence_percent(0, 25);
+
+        assert_eq!(
+            score_build_identification("defence", 25.0, mixed_focus, "fire"),
+            (fire_damage + fire_defense) / 2.0
+        );
+        assert_eq!(
+            score_build_identification("agility", 25.0, mixed_focus, "air"),
+            (air_damage + air_defense) / 2.0
+        );
+    }
+
+    #[test]
     fn custom_focus_weights_are_normalized_and_presets_override_them() {
         let custom = normalized_focus_weights(
             "custom",
@@ -1439,6 +1468,20 @@ mod tests {
         assert_eq!(custom.defense, 10);
         let spell = normalized_focus_weights("spell", FocusWeights::default());
         assert_eq!((spell.spell_damage, spell.attack_damage, spell.defense), (100, 0, 0));
+        let uneven = normalized_focus_weights(
+            "custom",
+            FocusWeights {
+                spell_damage: 1,
+                attack_damage: 1,
+                defense: 1,
+            },
+        );
+        assert_eq!(
+            u16::from(uneven.spell_damage)
+                + u16::from(uneven.attack_damage)
+                + u16::from(uneven.defense),
+            100
+        );
     }
 
     #[test]

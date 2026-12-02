@@ -290,7 +290,7 @@ function getGearDamageBuffs() {
   Object.values(equipped).forEach((item) => {
     Object.entries(item.identifications || {}).forEach(([key, value]) => {
       const normalized = key.toLocaleLowerCase().replace(/[^a-z0-9]/g, "");
-      if (!normalized.includes("damage") && normalized !== "attackspeed") return;
+      if (!normalized.includes("damage") && !["attackspeed", "rawattackspeed"].includes(normalized)) return;
       const parts = getNumericStatComponents(value);
       if (!parts) return;
       const total = totals.get(key) || { key, min: 0, max: 0 };
@@ -316,7 +316,8 @@ function getGearDamageBuffs() {
   const weapon = equipped.weapon;
   const weaponElements = weapon
     ? getWeaponBaseDamageComponents(weapon).map(([element]) => element)
-    : [elements.spellElement.value];
+    : [];
+  weaponElements.push(elements.spellElement.value);
   weaponElements.forEach((element) => {
     if (skillByElement[element]) relevantSkills.add(skillByElement[element]);
   });
@@ -336,19 +337,10 @@ function getGearDamageBuffs() {
 }
 
 function getSkillDamagePercent(points) {
-  const curve = [
-    [0, 0], [25, 23.8], [50, 40], [75, 53], [100, 65], [125, 74], [150, 80.8],
-  ];
-  const bounded = Math.max(0, Math.min(150, points));
-  for (let index = 1; index < curve.length; index += 1) {
-    const [endPoints, endPercent] = curve[index];
-    if (bounded <= endPoints) {
-      const [startPoints, startPercent] = curve[index - 1];
-      const progress = (bounded - startPoints) / (endPoints - startPoints);
-      return startPercent + progress * (endPercent - startPercent);
-    }
-  }
-  return 80.8;
+  const bounded = Math.max(0, Math.min(150, Number(points) || 0));
+  if (!bounded) return 0;
+  const ratio = 0.9908;
+  return ratio / (1 - ratio) * (1 - ratio ** bounded);
 }
 
 function getWeaponAttacksPerSecond(weapon, tierShift = 0) {
@@ -475,7 +467,9 @@ function calculateCombatEstimates() {
   if (!weapon || !Number.isFinite(weaponDps) || weaponDps <= 0) return null;
 
   const baseAttacksPerSecond = getWeaponAttacksPerSecond(weapon);
-  const attackSpeedShift = Math.round(getCombinedDamageId((key) => key === "attackspeed"));
+  const attackSpeedShift = Math.round(getCombinedDamageId((key) => (
+    key === "attackspeed" || key === "rawattackspeed"
+  )));
   const attacksPerSecond = getWeaponAttacksPerSecond(weapon, attackSpeedShift);
   const spellMultiplierInput = Number(elements.spellMultiplier.value);
   const castsPerSecondInput = Number(elements.spellCastsPerSecond.value);
@@ -524,6 +518,7 @@ function renderCombatSummary() {
   renderWeaponDamageBreakdown(equipped.weapon);
   const buffs = getGearDamageBuffs();
   if (buffs.length) {
+    const list = document.createElement("dl");
     buffs.forEach((buff) => {
       const label = document.createElement("dt");
       const value = document.createElement("dd");
@@ -536,8 +531,9 @@ function renderCombatSummary() {
         label.textContent = formatStatLabel(buff.key);
         value.textContent = formatStatValue(buff.key, { min: buff.min, max: buff.max });
       }
-      elements.combatBuffs.append(label, value);
+      list.append(label, value);
     });
+    elements.combatBuffs.append(list);
   } else {
     const empty = document.createElement("p");
     empty.className = "combat-empty";

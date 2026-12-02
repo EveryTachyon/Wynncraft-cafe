@@ -52,6 +52,14 @@ test("reads API weapon base stats and preserves elemental damage proportions", (
   assert.equal(splits[1][1], 300);
 });
 
+test("uses the nonlinear skill-point scaling curve", () => {
+  const context = createCalculatorContext(null);
+
+  assert.ok(Math.abs(context.getSkillDamagePercent(10) - 9.507711912445085) < 1e-10);
+  assert.ok(Math.abs(context.getSkillDamagePercent(25) - 22.218879073958288) < 1e-10);
+  assert.ok(Math.abs(context.getSkillDamagePercent(150) - 80.77423873602497) < 1e-10);
+});
+
 test("applies neutral damage percentage and raw identifications", () => {
   const context = createCalculatorContext({
     attackSpeed: "normal",
@@ -86,6 +94,24 @@ test("adds general raw damage once to mixed-element attacks and spells", () => {
   assert.equal(estimates.spellHit, 215);
 });
 
+test("applies raw attack-speed identification tiers to estimated attack DPS", () => {
+  const context = createCalculatorContext({
+    attackSpeed: "normal",
+    averageDps: 205,
+    base: { baseDamage: { min: 100, max: 100 } },
+  });
+  context.equipped.helmet = {
+    identifications: {
+      rawAttackSpeed: { min: 1, raw: 1, max: 1 },
+    },
+  };
+
+  const estimates = context.calculateCombatEstimates();
+
+  assert.ok(Math.abs(estimates.attackHit - 100) < 1e-9);
+  assert.ok(Math.abs(estimates.attackDps - 250) < 1e-9);
+});
+
 test("summarizes offensive identifications and relevant gear skill-point damage", () => {
   const context = createCalculatorContext({
     attackSpeed: "normal",
@@ -93,6 +119,7 @@ test("summarizes offensive identifications and relevant gear skill-point damage"
     base: {
       baseDamage: { min: 50, max: 50 },
       baseEarthDamage: { min: 50, max: 50 },
+      baseThunderDamage: { min: 50, max: 50 },
     },
   });
   context.equipped.helmet = {
@@ -112,11 +139,11 @@ test("summarizes offensive identifications and relevant gear skill-point damage"
       min,
       max,
       points,
-      Math.round(damageIncrease * 10) / 10,
+      damageIncrease === undefined ? undefined : Math.round(damageIncrease * 10) / 10,
     ]),
     [
-      ["skill:dexterity", undefined, undefined, 5, 4.76],
-      ["skill:strength", undefined, undefined, 10, 9.52],
+      ["skill:dexterity", undefined, undefined, 5, 4.9],
+      ["skill:strength", undefined, undefined, 10, 9.5],
       ["spellDamage", 10, 20, undefined, undefined],
     ],
   );
