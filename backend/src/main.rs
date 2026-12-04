@@ -154,6 +154,7 @@ async fn update_dataset(
     Json(json!({ "cached": count })).into_response()
 }
 
+#[axum::debug_handler]
 async fn optimize_build(
     State(state): State<AppState>,
     Json(request): Json<BuildRequest>,
