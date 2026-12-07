@@ -154,7 +154,6 @@ async fn update_dataset(
     Json(json!({ "cached": count })).into_response()
 }
 
-#[axum::debug_handler]
 async fn optimize_build(
     State(state): State<AppState>,
     Json(request): Json<BuildRequest>,
@@ -193,20 +192,22 @@ async fn optimize_build(
         request.job_id.clone()
     };
     let jobs = state.build_jobs.clone();
-    let mut job_entries = jobs.lock().unwrap_or_else(|error| error.into_inner());
-    job_entries.retain(|_, progress| {
-        progress.status == "running" || progress.started_at.elapsed() < Duration::from_secs(1800)
-    });
-    job_entries.insert(
-        job_id.clone(),
-        BuildProgress {
-            started_at: Instant::now(),
-            completed_slots: 0,
-            best: None,
-            status: "running".to_string(),
-        },
-    );
-    drop(job_entries);
+    {
+        let mut job_entries = jobs.lock().unwrap_or_else(|error| error.into_inner());
+        job_entries.retain(|_, progress| {
+            progress.status == "running"
+                || progress.started_at.elapsed() < Duration::from_secs(1800)
+        });
+        job_entries.insert(
+            job_id.clone(),
+            BuildProgress {
+                started_at: Instant::now(),
+                completed_slots: 0,
+                best: None,
+                status: "running".to_string(),
+            },
+        );
+    }
 
     let progress_jobs = jobs.clone();
     let progress_job_id = job_id.clone();
