@@ -183,6 +183,11 @@
                   <input id="focus-defense-weight" type="number" min="0" max="100" step="5" value="0">
                 </label>
               </div>
+              <label class="craft-field" for="minimum-health">
+                <span>Minimum gear HP (0 = no minimum)</span>
+                <input id="minimum-health" type="number" min="0" max="1000000" step="500" value="0">
+                <small>Item base HP + raw HP IDs; excludes character base HP.</small>
+              </label>
               <label class="optimizer-check">
                 <input id="include-quest-items" type="checkbox" checked>
                 Include quest items

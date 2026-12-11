@@ -120,6 +120,7 @@ const elements = {
   focusSpellWeight: document.querySelector("#focus-spell-weight"),
   focusAttackWeight: document.querySelector("#focus-attack-weight"),
   focusDefenseWeight: document.querySelector("#focus-defense-weight"),
+  minimumHealth: document.querySelector("#minimum-health"),
   includeQuestItems: document.querySelector("#include-quest-items"),
   includeUntradeableItems: document.querySelector("#include-untradeable-items"),
   optimizeBuild: document.querySelector("#optimize-build"),

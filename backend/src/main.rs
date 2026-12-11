@@ -65,6 +65,8 @@ struct BuildRequest {
     exclude_quest: bool,
     #[serde(default)]
     exclude_untradeable: bool,
+    #[serde(default)]
+    minimum_health: u32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -97,6 +99,7 @@ struct CraftRequest {
 struct Candidate {
     item: Value,
     score: f64,
+    health: u32,
     requirements: [i32; 5],
     skill_bonuses: [i32; 5],
 }
@@ -353,10 +356,37 @@ fn optimize_build_for(
             .map(|item| make_candidate(item.clone(), weights, damage_element))
             .collect();
 
-        candidates.sort_by(|a, b| {
-            candidate_rank(b).total_cmp(&candidate_rank(a))
+        candidates.sort_by(|first, second| {
+            candidate_rank(second).total_cmp(&candidate_rank(first))
         });
-        candidates.truncate(MAX_CANDIDATES_PER_SLOT);
+        if request.minimum_health > 0 && candidates.len() > MAX_CANDIDATES_PER_SLOT {
+            let mut selected: Vec<Candidate> = candidates
+                .iter()
+                .take(MAX_CANDIDATES_PER_SLOT * 3 / 4)
+                .cloned()
+                .collect();
+            let mut by_health = candidates.clone();
+            by_health.sort_by(|first, second| {
+                second
+                    .health
+                    .cmp(&first.health)
+                    .then_with(|| candidate_rank(second).total_cmp(&candidate_rank(first)))
+            });
+            for candidate in by_health {
+                if selected.len() >= MAX_CANDIDATES_PER_SLOT {
+                    break;
+                }
+                if !selected.iter().any(|existing| existing.item == candidate.item) {
+                    selected.push(candidate);
+                }
+            }
+            candidates = selected;
+            candidates.sort_by(|first, second| {
+                candidate_rank(second).total_cmp(&candidate_rank(first))
+            });
+        } else {
+            candidates.truncate(MAX_CANDIDATES_PER_SLOT);
+        }
         if candidates.is_empty() {
             return Err(format!("No eligible items found for the {slot} slot."));
         }
@@ -378,8 +408,23 @@ fn optimize_build_for(
                 next.push(PartialBuild { selected, score });
             }
         }
-        next.sort_by(|a, b| {
-            build_rank(b, &slot_candidates).total_cmp(&build_rank(a, &slot_candidates))
+        next.sort_by(|first, second| {
+            if request.minimum_health > 0 {
+                let first_health = build_health_total(first, &slot_candidates);
+                let second_health = build_health_total(second, &slot_candidates);
+                let first_meets_target = first_health >= request.minimum_health;
+                let second_meets_target = second_health >= request.minimum_health;
+                if first_meets_target != second_meets_target {
+                    return second_meets_target.cmp(&first_meets_target);
+                }
+                if !first_meets_target {
+                    let health_order = second_health.cmp(&first_health);
+                    if health_order != std::cmp::Ordering::Equal {
+                        return health_order;
+                    }
+                }
+            }
+            build_rank(second, &slot_candidates).total_cmp(&build_rank(first, &slot_candidates))
         });
         next.truncate(BUILD_BEAM_WIDTH);
         beam = next;
@@ -392,6 +437,7 @@ fn optimize_build_for(
                     slot_index + 1,
                     &slot_candidates,
                     points_budget,
+                    request.minimum_health,
                 )
             })
             .max_by(|first, second| first.score.total_cmp(&second.score));
@@ -403,6 +449,7 @@ fn optimize_build_for(
                         focus,
                         weights,
                         damage_element,
+                        request.minimum_health,
                     )
         });
         on_progress(slot_index + 1, snapshot);
@@ -413,13 +460,21 @@ fn optimize_build_for(
         .filter(|partial| {
             let (requirements, bonuses) = build_skill_totals(partial, &slot_candidates);
             skill_requirements_fit(&requirements, &bonuses, points_budget)
+                && build_health_total(partial, &slot_candidates) >= request.minimum_health
         })
         .max_by(|a, b| a.score.total_cmp(&b.score))
         .ok_or_else(|| {
-            format!(
-                "No full gear set fits the {points_budget} skill points available at level {}.",
-                request.level
-            )
+            if request.minimum_health > 0 {
+                format!(
+                    "The optimizer did not find a full gear set meeting the {} equipped HP minimum and fitting the {} skill points available at level {}.",
+                    request.minimum_health, points_budget, request.level
+                )
+            } else {
+                format!(
+                    "No full gear set fits the {points_budget} skill points available at level {}.",
+                    request.level
+                )
+            }
         })?;
 
     Ok(create_build_result(
@@ -429,6 +484,7 @@ fn optimize_build_for(
         focus,
         weights,
         damage_element,
+        request.minimum_health,
     ))
 }
 
@@ -437,9 +493,12 @@ fn complete_partial(
     next_slot: usize,
     slots: &[Vec<Candidate>],
     budget: u16,
+    minimum_health: u32,
 ) -> Option<PartialBuild> {
     let mut completed = partial.clone();
     for slot_index in next_slot..slots.len() {
+        let prioritize_health = minimum_health > 0
+            && build_health_total(&completed, slots) < minimum_health;
         let candidate_index = slots[slot_index]
             .iter()
             .enumerate()
@@ -448,15 +507,26 @@ fn complete_partial(
                 selected.selected.push(candidate_index);
                 let (requirements, bonuses) = build_skill_totals(&selected, slots);
                 skill_requirements_fit(&requirements, &bonuses, budget)
-                    .then_some((candidate_index, candidate_rank(candidate)))
+                    .then_some((candidate_index, candidate.health, candidate_rank(candidate)))
             })
-            .max_by(|first, second| first.1.total_cmp(&second.1))?
+            .max_by(|first, second| {
+                if prioritize_health {
+                    first
+                        .1
+                        .cmp(&second.1)
+                        .then_with(|| first.2.total_cmp(&second.2))
+                } else {
+                    first.2.total_cmp(&second.2)
+                }
+            })?
             .0;
         completed.score += slots[slot_index][candidate_index].score;
         completed.selected.push(candidate_index);
     }
     let (requirements, bonuses) = build_skill_totals(&completed, slots);
-    skill_requirements_fit(&requirements, &bonuses, budget).then_some(completed)
+    (skill_requirements_fit(&requirements, &bonuses, budget)
+        && build_health_total(&completed, slots) >= minimum_health)
+        .then_some(completed)
 }
 
 fn create_build_result(
@@ -466,6 +536,7 @@ fn create_build_result(
     focus: &str,
     weights: FocusWeights,
     damage_element: &str,
+    minimum_health: u32,
 ) -> Value {
     let (requirements, bonuses) = build_skill_totals(build, slots);
     let mut allocations = required_base_points(&requirements, &bonuses);
@@ -494,6 +565,8 @@ fn create_build_result(
         "gearSkillBonuses": skill_map_signed(&bonuses),
         "gearRequirements": skill_map_signed(&requirements),
         "gear": gear,
+        "minimumHealth": minimum_health,
+        "equippedHealth": build_health_total(build, slots),
         "score": build.score,
         "method": "heuristic comparison using Wynncraft skill scaling and identification categories; not an exact spell or target damage simulation"
     })
@@ -535,11 +608,10 @@ fn optimize_craft_for(
         return Err("No compatible ingredients are available for this recipe.".to_string());
     }
 
-    let selected: Vec<Value> = (0..6)
-        .map(|index| {
-            let candidate_index = if candidates.len() < 6 { 0 } else { index };
-            candidates[candidate_index].1.clone()
-        })
+    let selected: Vec<Value> = candidates
+        .into_iter()
+        .take(6)
+        .map(|(_, ingredient)| ingredient)
         .collect();
     let combined_stats = combine_ingredient_stats(&selected);
     let score = selected
@@ -604,6 +676,22 @@ fn item_level(item: &Value) -> u16 {
         .max(0.0) as u16
 }
 
+fn item_health(item: &Value) -> u32 {
+    let base_health = item
+        .get("base")
+        .and_then(|base| base.get("baseHealth"))
+        .and_then(minimum_number_value)
+        .unwrap_or(0.0);
+    let raw_health = item
+        .get("identifications")
+        .and_then(|identifications| identifications.get("rawHealth"))
+        .and_then(minimum_number_value)
+        .unwrap_or(0.0);
+    (base_health + raw_health)
+        .round()
+        .clamp(0.0, f64::from(u32::MAX)) as u32
+}
+
 fn is_quest_item(item: &Value) -> bool {
     item.get("questItem").and_then(Value::as_bool) == Some(true)
         || item.get("quest").and_then(Value::as_bool) == Some(true)
@@ -645,6 +733,7 @@ fn is_tradeable(item: &Value) -> bool {
 fn make_candidate(item: Value, weights: FocusWeights, damage_element: &str) -> Candidate {
     let requirements = skill_values(item.get("requirements"), false);
     let skill_bonuses = skill_values(item.get("identifications"), true);
+    let health = item_health(&item);
     let mut score = score_build_stats(item.get("identifications"), weights, damage_element)
         + score_build_stats(item.get("base"), weights, damage_element);
     if weights.spell_damage + weights.attack_damage > 0 {
@@ -655,6 +744,7 @@ fn make_candidate(item: Value, weights: FocusWeights, damage_element: &str) -> C
     Candidate {
         item,
         score,
+        health,
         requirements,
         skill_bonuses,
     }
@@ -690,6 +780,16 @@ fn build_skill_totals(
         }
     }
     (requirements, bonuses)
+}
+
+fn build_health_total(build: &PartialBuild, slots: &[Vec<Candidate>]) -> u32 {
+    build
+        .selected
+        .iter()
+        .enumerate()
+        .fold(0_u32, |total, (slot_index, candidate_index)| {
+            total.saturating_add(slots[slot_index][*candidate_index].health)
+        })
 }
 
 fn required_base_points(requirements: &[i32; 5], bonuses: &[i32; 5]) -> [u16; 5] {
@@ -1308,10 +1408,15 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            result["ingredients"][0]["name"],
-            "Available at player level"
+            result["ingredients"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|ingredient| ingredient["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            vec!["Available at player level", "Low level"]
         );
-        assert_eq!(result["combinedStats"]["health"]["min"], 60.0);
+        assert_eq!(result["combinedStats"]["health"]["min"], 11.0);
     }
 
     #[test]
@@ -1338,6 +1443,61 @@ mod tests {
     }
 
     #[test]
+    fn item_health_matches_the_build_health_display() {
+        let item = json!({
+            "base": { "baseHealth": { "min": 100, "raw": 150, "max": 200 } },
+            "identifications": { "rawHealth": { "min": 10, "raw": 20, "max": 30 } }
+        });
+        assert_eq!(item_health(&item), 170);
+    }
+
+    #[test]
+    fn build_search_enforces_a_minimum_equipped_health_target() {
+        let mut items = Vec::new();
+        for slot in GEAR_SLOTS {
+            let (kind, subtype) = match slot {
+                "weapon" => ("weapon", ""),
+                "helmet" | "chestplate" | "leggings" | "boots" => ("armour", slot),
+                "ring1" | "ring2" => ("accessory", "ring"),
+                "bracelet" | "necklace" => ("accessory", slot),
+                _ => unreachable!(),
+            };
+            for (variant, health, damage) in [("low", 0, 100), ("high", 1000, 0)] {
+                items.push(json!({
+                    "name": format!("{slot}-{variant}"),
+                    "type": kind,
+                    "subType": subtype,
+                    "base": { "baseHealth": health },
+                    "identifications": { "mainAttackDamage": damage }
+                }));
+            }
+        }
+
+        let request_with_health = |minimum_health| BuildRequest {
+            job_id: "health-target-test".to_string(),
+            level: 121,
+            character_class: "archer".to_string(),
+            focus: "attack".to_string(),
+            focus_weights: FocusWeights::default(),
+            damage_element: "neutral".to_string(),
+            exclude_quest: false,
+            exclude_untradeable: false,
+            minimum_health,
+        };
+        let result = optimize_build_for(
+            &items,
+            request_with_health(9000),
+            |_, _| {},
+        )
+        .unwrap();
+
+        assert_eq!(result["minimumHealth"], 9000);
+        assert_eq!(result["equippedHealth"], 9000);
+        let error = optimize_build_for(&items, request_with_health(9001), |_, _| {}).unwrap_err();
+        assert!(error.contains("9001 equipped HP minimum"));
+    }
+
+    #[test]
     fn skill_effects_follow_documented_scaling_values() {
         assert!((skill_effect_percent(0, 10) - 9.507711912445085).abs() < 1e-10);
         assert!((skill_effect_percent(0, 25) - 22.218879073958288).abs() < 1e-10);
@@ -1358,6 +1518,7 @@ mod tests {
         let candidate = Candidate {
             item: json!({}),
             score: 0.0,
+            health: 0,
             requirements: [0, 20, 0, 0, 0],
             skill_bonuses: [20, 0, 0, 0, 0],
         };
@@ -1513,6 +1674,7 @@ mod tests {
                 damage_element: "neutral".to_string(),
                 exclude_quest: false,
                 exclude_untradeable: false,
+                minimum_health: 0,
             },
             |completed_slots, best| snapshots.push((completed_slots, best)),
         )

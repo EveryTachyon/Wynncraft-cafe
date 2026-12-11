@@ -305,6 +305,10 @@ function renderIngredientResults() {
   matches.slice(0, 36).forEach((ingredient) => {
     const card = document.createElement("article");
     card.className = "ingredient-result";
+    const ingredientKey = getRecordKey(ingredient);
+    const alreadySelected = Boolean(ingredientKey) && selectedIngredients.some(
+      (selected) => getRecordKey(selected) === ingredientKey,
+    );
     const info = document.createElement("div");
     const name = document.createElement("strong");
     name.textContent = getIngredientName(ingredient);
@@ -316,11 +320,16 @@ function renderIngredientResults() {
     const add = document.createElement("button");
     add.type = "button";
     add.className = "ingredient-add-button";
-    add.textContent = "ADD";
-    add.disabled = selectedIngredients.length >= 6;
-    add.setAttribute("aria-label", `Add ${getIngredientName(ingredient)} to the build`);
+    add.textContent = alreadySelected ? "ADDED" : "ADD";
+    add.disabled = alreadySelected || selectedIngredients.length >= 6;
+    add.setAttribute(
+      "aria-label",
+      alreadySelected
+        ? `${getIngredientName(ingredient)} is already in the build`
+        : `Add ${getIngredientName(ingredient)} to the build`,
+    );
     add.addEventListener("click", () => {
-      if (selectedIngredients.length >= 6) return;
+      if (selectedIngredients.length >= 6 || alreadySelected) return;
       selectedIngredients.push(ingredient);
       renderItemCraft();
     });

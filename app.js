@@ -38,10 +38,10 @@ function handleFilterClick(event, container) {
   render();
 }
 
-function clampLevelInput(input) {
+function clampLevelInput(input, maximum = MAX_CHARACTER_LEVEL) {
   const level = Number(input.value);
-  if (input.value !== "" && Number.isFinite(level) && level > MAX_CHARACTER_LEVEL) {
-    input.value = String(MAX_CHARACTER_LEVEL);
+  if (input.value !== "" && Number.isFinite(level) && level > maximum) {
+    input.value = String(maximum);
   }
 }
 
@@ -118,7 +118,10 @@ function renderProvisionalBuild(result) {
   if (!result?.gear) return;
   latestProvisionalBuild = result;
   elements.provisionalBuild.hidden = false;
-  elements.provisionalBuildScore.textContent = `Heuristic score: ${Number(result.score || 0).toFixed(1)} · ${result.method || "estimate"}`;
+  const healthSummary = result.minimumHealth
+    ? ` · Gear HP ${Number(result.equippedHealth).toLocaleString()} / ${Number(result.minimumHealth).toLocaleString()} min`
+    : "";
+  elements.provisionalBuildScore.textContent = `Heuristic score: ${Number(result.score || 0).toFixed(1)}${healthSummary} · ${result.method || "estimate"}`;
   elements.provisionalBuildGear.replaceChildren();
   GEAR_SLOTS.forEach(({ key, label }) => {
     const item = result.gear[key];
@@ -184,6 +187,7 @@ async function optimizeBuild() {
         attackDamage: Math.max(0, Math.min(100, Number(elements.focusAttackWeight.value) || 0)),
         defense: Math.max(0, Math.min(100, Number(elements.focusDefenseWeight.value) || 0)),
       },
+      minimumHealth: Math.max(0, Math.min(1000000, Math.floor(Number(elements.minimumHealth.value) || 0))),
       excludeQuest: !elements.includeQuestItems.checked,
       excludeUntradeable: !elements.includeUntradeableItems.checked,
     });
@@ -192,7 +196,10 @@ async function optimizeBuild() {
     elements.buildProgressBar.value = 100;
     elements.buildProgressPercent.textContent = "100%";
     elements.buildProgressTime.textContent = "Search complete. Final best build applied.";
-    elements.buildOptimizerStatus.textContent = `Best ${result.focus} set found for level ${result.level}; ${result.skillPointBudget} skill points used.`;
+    const healthNote = result.minimumHealth
+      ? ` Equipped HP: ${Number(result.equippedHealth).toLocaleString()} / ${Number(result.minimumHealth).toLocaleString()} minimum.`
+      : "";
+    elements.buildOptimizerStatus.textContent = `Best ${result.focus} set found for level ${result.level}; ${result.skillPointBudget} skill points used.${healthNote}`;
   } catch (error) {
     console.error("Build optimization failed.", error);
     elements.buildOptimizerStatus.textContent = `Build search failed: ${error.message}`;
@@ -267,7 +274,10 @@ function initializeApplication() {
     selectedIngredients = [];
     renderItemCraft();
   });
-  elements.professionLevel.addEventListener("input", renderItemCraft);
+  elements.professionLevel.addEventListener("input", () => {
+    clampLevelInput(elements.professionLevel, 200);
+    renderItemCraft();
+  });
   elements.ingredientSearch.addEventListener("input", renderIngredientResults);
   elements.optimizeBuild.addEventListener("click", optimizeBuild);
   elements.optimizerRetry.addEventListener("click", retryOptimizerConnection);
